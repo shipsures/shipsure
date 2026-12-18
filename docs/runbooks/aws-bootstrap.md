@@ -74,7 +74,9 @@ Until M0.5 builds the budgets in code, one budget catches surprises. M0.5 import
 
 ## Step 6. Set up IAM Identity Center
 
-1. Open **IAM Identity Center** in **eu-north-1** → **Enable** → organisation instance.
+1. Open **IAM Identity Center** in **eu-north-1** → **Enable**. Under *Instance configuration* choose **Single-Region instance** (Europe (Stockholm)), then **Enable**.
+   - Not *Multi-Region*: it replicates identity data (names, emails, assignments) to US West (Oregon), which breaks the EU-data rule (decision 0012), and it creates a customer-managed KMS key that costs money. Revisit by decision note only if more people need resilient sign-in.
+   - Do this **after** Step 3, so it becomes an organisation instance.
 2. Identity source: keep **Identity Center directory**.
 3. **Settings → Authentication → Multi-factor authentication:**
    - Prompt users for MFA: **Every time they sign in**.
