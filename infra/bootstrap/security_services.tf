@@ -124,11 +124,21 @@ resource "aws_securityhub_configuration_policy_association" "root" {
 
 # --- IAM Access Analyzer -------------------------------------------------
 
+# An organisation analyzer needs Access Analyzer's service-linked role in the
+# management account ("Access Analyzer Service Linked Role is not in the
+# organizational management account", first apply 2026-12-18).
+resource "aws_iam_service_linked_role" "access_analyzer" {
+  aws_service_name = "access-analyzer.amazonaws.com"
+}
+
 resource "aws_accessanalyzer_analyzer" "org" {
   provider = aws.security
 
   analyzer_name = "shipsure-org"
   type          = "ORGANIZATION"
 
-  depends_on = [aws_organizations_delegated_administrator.access_analyzer]
+  depends_on = [
+    aws_organizations_delegated_administrator.access_analyzer,
+    aws_iam_service_linked_role.access_analyzer,
+  ]
 }

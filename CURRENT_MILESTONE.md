@@ -30,6 +30,8 @@
 
 ## Done
 
+- 2026-12-18: **First bootstrap apply (owner-approved)**: 165 of 169 operations succeeded (organisation, SCPs, state bucket, log archive, organisation trail, Config in 5 accounts, GuardDuty, Security Hub admin, budgets and brake, CI OIDC roles, alerts topic, account baselines, dev and staging VPCs). State migrated to the encrypted S3 bucket (`bootstrap/terraform.tfstate`, SSE-KMS). Remaining: Security Hub central configuration (AWS: organisation data "still syncing, retry later") and the Access Analyzer organisation analyzer (needed its service-linked role in the management account; fixed in code).
+
 - 2026-12-18: M0.5 code written (`infra/bootstrap`, modules `account-baseline` and `network`); `tofu validate` passes; read-only plan: 5 imports, 160 to add, 4 in-place changes, 0 destroy. Decision 0023 proposed. **Waiting for the owner to approve the first apply.**
 
 - 2026-12-18: PRs #4 (M0.3) and #5 (M0.4) were merged into PR #3's branch because they were stacked; PR #3 now carries M0.2–M0.4. New rule in AGENTS.md §10: no stacked pull requests.
