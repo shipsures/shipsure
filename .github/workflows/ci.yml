@@ -270,4 +270,69 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           { echo "<!-- bootstrap-plan -->"; echo "### infra/bootstrap plan"; echo; cat summary.md; echo; echo "_Read-only plan by CI. Values are never shown (decision 0016)._"; } > comment.md
-          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md --edit-last --create-if-none
+          ../../scripts/pr-comment.sh "$PR_NUMBER" "<!-- bootstrap-plan -->" comment.md
+
+  platform-plan:
+    # Read-only plans of each environment's base layer (decision 0025), with
+    # the read-only member roles. Same-repository pull requests only.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, staging]
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    defaults:
+      run:
+        working-directory: infra/platform/base
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: opentofu
+          env: false
+      - name: Write local settings and mask account ids
+        env:
+          TFVARS: ${{ matrix.environment == 'dev' && secrets.PLATFORM_DEV_BASE_TFVARS || secrets.PLATFORM_STAGING_BASE_TFVARS }}
+          BACKEND: ${{ matrix.environment == 'dev' && secrets.PLATFORM_DEV_BASE_BACKEND_HCL || secrets.PLATFORM_STAGING_BASE_BACKEND_HCL }}
+        run: |
+          printf '%s\n' "$TFVARS" > env.auto.tfvars
+          printf '%s\n' "$BACKEND" > backend.hcl
+          grep -ohE '[0-9]{12}' env.auto.tfvars backend.hcl | sort -u | while read -r v; do echo "::add-mask::$v"; done
+          account="$(sed -nE 's/^account_id *= *"([0-9]{12})"/\1/p' env.auto.tfvars)"
+          echo "PLAN_ROLE=arn:aws:iam::${account}:role/shipsure-ci-plan-readonly" >> "$GITHUB_ENV"
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_PLAN_ROLE_ARN }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - run: tofu init -input=false -no-color -backend-config=backend.hcl > /dev/null
+      - name: Plan (read-only role in the environment's account)
+        run: |
+          if ! tofu plan -input=false -no-color -lock=false -var "deploy_role_arn=${PLAN_ROLE}" -out=ci.tfplan > plan.log 2>&1; then
+            echo "Plan failed. Errors (values redacted):"
+            grep -A6 '^Error' plan.log | sed -E 's/[0-9]{12}/<id>/g'
+            exit 1
+          fi
+          tofu show -json ci.tfplan | python3 -I ../../../scripts/plan-summary.py > summary.md
+          { echo "### platform base plan: ${ENVIRONMENT}"; echo; cat summary.md; } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          ENVIRONMENT: ${{ matrix.environment }}
+      - name: Comment the plan summary on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ENVIRONMENT: ${{ matrix.environment }}
+        run: |
+          marker="<!-- platform-base-plan-${ENVIRONMENT} -->"
+          { echo "$marker"; echo "### platform base plan: ${ENVIRONMENT}"; echo; cat summary.md; echo; echo "_Read-only plan by CI. Values are never shown (decision 0016)._"; } > comment.md
+          ../../../scripts/pr-comment.sh "$PR_NUMBER" "$marker" comment.md
