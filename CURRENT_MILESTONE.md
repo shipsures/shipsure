@@ -1,7 +1,7 @@
 # Current milestone
 
 - Phase: **0 — Foundations** (plan: `docs/phases/phase-0-plan.md`, status: draft, awaiting owner approval)
-- Milestone: **M0.5 — AWS foundations in OpenTofu**: code in review; first apply waits for the owner
+- Milestone: **M0.5 — AWS foundations**: applied; re-run `mise run verify-aws` until the 3 WAIT checks pass (by 2026-12-19)
 - Last updated: 2026-12-18
 
 ## Acceptance criteria (M0.1)
@@ -29,6 +29,8 @@
 `docs/plan/00`, `02`, `04`, `19`, `21`.
 
 ## Done
+
+- 2026-12-18: **M0.5 applied in full.** Remaining 5 resources applied after #7 (Access Analyzer needed a retry while AWS registered its service-linked role). Final `tofu plan`: no changes. `mise run verify-aws`: 13 pass, 3 wait (AWS converging: GuardDuty member enrolment up to 24 h, Security Hub 3 of 4 members, Access Analyzer creating), 0 fail. Region guardrail proven: a call to eu-west-1 from cp-dev is denied by SCP. Owner confirmed the alert email. Management root MFA is a passkey (FIDO), expected to satisfy Security Hub IAM.6; confirm when findings arrive.
 
 - 2026-12-18: **First bootstrap apply (owner-approved)**: 165 of 169 operations succeeded (organisation, SCPs, state bucket, log archive, organisation trail, Config in 5 accounts, GuardDuty, Security Hub admin, budgets and brake, CI OIDC roles, alerts topic, account baselines, dev and staging VPCs). State migrated to the encrypted S3 bucket (`bootstrap/terraform.tfstate`, SSE-KMS). Remaining: Security Hub central configuration (AWS: organisation data "still syncing, retry later") and the Access Analyzer organisation analyzer (needed its service-linked role in the management account; fixed in code).
 
@@ -59,7 +61,9 @@
 1. Owner checks trademarks and buys `shipsure.se`.
 2. Owner sets the token budget (Q10).
 3. Owner approves and merges PR #3 (now M0.2 + M0.3 + M0.4).
-4. M0.5: AWS foundations in OpenTofu in the existing accounts (imports the organisation, OUs and accounts; creates the USD 60 budget in code).
+4. Re-run `mise run verify-aws` on 2026-12-19; if GuardDuty members are still 0, add explicit `aws_guardduty_member` resources.
+6. Owner decisions pending: remove the AWS Zero-Spend Budget? delete the default VPCs (CIS recommendation)?
+7. Next build milestone: M0.7 CI (needs no new owner input), then M0.8.
 5. Before M0.6: owner decides on `wl-dev` (decision 0022).
 5. M0.3 threat model v0 can start in parallel.
 

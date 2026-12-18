@@ -44,6 +44,10 @@ run = "cargo test --workspace --all-targets"
 description = "Format Rust and JSON/YAML/TS files"
 run = ["cargo fmt --all", "pnpm exec prettier --write ."]
 
+[tasks.verify-aws]
+description = "Read-only checks that the AWS foundations work (needs `aws sso login --sso-session shipsure`)"
+run = "python3 -I scripts/verify-aws-foundations.py"
+
 [tasks.lint]
 description = "Every check that must pass before a pull request is merged"
 run = [
