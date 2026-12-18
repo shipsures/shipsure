@@ -30,6 +30,8 @@
 
 ## Done
 
+- 2026-12-18: GitHub App `shipsures-agent` created and installed on `shipsure` only; key in the macOS Keychain; `protect-main` now requires 1 approval and code-owner review (0019). `.github/CODEOWNERS` added.
+
 - 2026-12-18: First commit pushed to `shipsures/shipsure` (docs only; business sections kept in git-ignored `private/`, 0017). Ruleset `protect-main` active; a direct push to main was tested and refused. Two-factor org requirement kept off by the owner (0018).
 
 - 2026-12-18: Documentation structure, decision notes 0001–0010, plan split.
@@ -42,15 +44,14 @@
 
 1. Owner checks trademarks and buys `shipsure.se`.
 2. Owner sets the token budget (Q10).
-3. Owner chooses the agent's GitHub identity (0019), so required approvals and code-owner review can be switched on.
-4. M0.2 scaffold through pull requests: Cargo and pnpm workspaces, toolchain pins, linters, pre-commit hooks, CODEOWNERS, PR template, task runner, README, SECURITY.md.
+3. M0.2 scaffold through pull requests: Cargo and pnpm workspaces, toolchain pins, linters, pre-commit hooks, CODEOWNERS, PR template, task runner, README, SECURITY.md.
 5. M0.3 threat model v0 can start in parallel.
 
 ## Blocked
 
 - Everything in AWS: waits for the AWS organisation, the cost estimate and plan approval. **Create nothing in AWS until then.**
 - Pushing workflow files needs the `workflow` scope on the `gh` token (refresh started 2026-12-18; confirm with `gh auth status`).
-- Ruleset requires 0 approvals until 0019 is decided: the owner's review is by convention only until then.
+- Pull requests are opened as `shipsures-agent[bot]` (see AGENTS.md §10); `protect-main` requires the owner's approval and code-owner review.
 
 ## Notes for the next session
 
