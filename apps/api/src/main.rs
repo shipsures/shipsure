@@ -5,7 +5,9 @@
 use std::{env, time::Duration};
 
 use actix_web::HttpServer;
-use shipsure_api::{AppState, app};
+use std::sync::Arc;
+
+use shipsure_api::{AppState, app, auth::TokenValidator};
 use shipsure_db::{PoolConfig, lazy_pool};
 
 #[derive(Debug, thiserror::Error)]
@@ -20,6 +22,8 @@ enum StartupError {
     Db(#[from] shipsure_db::DbError),
     #[error("server error")]
     Io(#[from] std::io::Error),
+    #[error("cannot build the token validator")]
+    Auth(#[from] reqwest::Error),
 }
 
 fn var(name: &'static str) -> Result<String, StartupError> {
@@ -44,7 +48,11 @@ async fn main() -> Result<(), StartupError> {
         require_tls: var_or("DB_REQUIRE_TLS", true)?,
     })?;
     let bind: String = var_or("BIND_ADDR", "0.0.0.0:8080".to_owned())?;
-    let state = AppState { db };
+    let auth = Arc::new(TokenValidator::remote(
+        &var("COGNITO_ISSUER")?,
+        &var("COGNITO_CLIENT_ID")?,
+    )?);
+    let state = AppState { db, auth };
 
     tracing::info!(%bind, "starting");
     HttpServer::new(move || app(state.clone()))

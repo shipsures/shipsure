@@ -9,9 +9,14 @@ Run: python3 -I scripts/check-cloud-sdk.py
 """
 import json, re, subprocess, sys
 
-CLOUD = re.compile(r"^(aws-|aws_|azure_|azure-|google-cloud-|gcp_|gcloud-)")
+# Cloud SDK crate families. aws-lc-rs / aws-lc-sys are a cryptography library
+# (used by rustls and jsonwebtoken), not an AWS SDK, and are not matched.
+CLOUD = re.compile(
+    r"^(aws-sdk-|aws-config$|aws-smithy-|aws-types$|aws-runtime|aws-sigv4$|aws-credential-types$"
+    r"|azure_|azure-|google-cloud-|gcp_|gcloud-)"
+)
 ALLOWED = {
-    "shipsure-providers-aws": re.compile(r"^(aws-|aws_)"),
+    "shipsure-providers-aws": re.compile(r"^aws-"),
     "shipsure-providers-azure": re.compile(r"^(azure_|azure-)"),
 }
 

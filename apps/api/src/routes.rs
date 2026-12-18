@@ -15,7 +15,7 @@ use actix_web::{
 };
 use shipsure_domain::Permission;
 
-use crate::{health, openapi, problem::ApiError};
+use crate::{health, me, openapi, problem::ApiError};
 
 /// Marker inserted into a request's extensions once its caller is
 /// authenticated. Only the authentication layer may insert it.
@@ -54,6 +54,12 @@ pub fn table() -> Vec<RouteSpec> {
             path: "/v1/openapi.json",
             permission: Permission::Public,
             register: |r| r.route(web::get().to(openapi::document)),
+        },
+        RouteSpec {
+            method: Method::GET,
+            path: "/v1/me",
+            permission: Permission::Authenticated,
+            register: |r| r.route(web::get().to(me::me)),
         },
     ]
 }

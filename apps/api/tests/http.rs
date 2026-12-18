@@ -4,14 +4,26 @@
 use std::{collections::BTreeSet, time::Duration};
 
 use actix_web::{http::StatusCode, test as atest};
-use shipsure_api::{AppState, app, openapi::ApiDoc, routes};
+use std::sync::Arc;
+
+use jsonwebtoken::jwk::JwkSet;
+use shipsure_api::{AppState, app, auth::TokenValidator, openapi::ApiDoc, routes};
 use shipsure_db::testing::TestDatabase;
 use shipsure_db::{PoolConfig, lazy_pool};
 use shipsure_domain::Permission;
 use utoipa::OpenApi;
 
+fn no_keys() -> Arc<TokenValidator> {
+    Arc::new(TokenValidator::with_keys(
+        "https://issuer.invalid",
+        "client",
+        &JwkSet { keys: vec![] },
+    ))
+}
+
 fn unreachable_db() -> Result<AppState, shipsure_db::DbError> {
     Ok(AppState {
+        auth: no_keys(),
         db: lazy_pool(&PoolConfig {
             url: "postgres://nobody:nothing@127.0.0.1:1/none".to_owned(),
             max_connections: 1,
@@ -53,6 +65,7 @@ async fn readyz_is_unavailable_without_a_database_and_leaks_nothing() {
 async fn readyz_is_ready_when_the_database_answers() {
     let pg = TestDatabase::start().expect("postgres");
     let state = AppState {
+        auth: no_keys(),
         db: lazy_pool(&PoolConfig {
             url: pg.url.clone(),
             max_connections: 2,

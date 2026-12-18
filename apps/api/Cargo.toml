@@ -23,8 +23,11 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-actix-web = { workspace = true }
 utoipa = { workspace = true }
+jsonwebtoken = { workspace = true }
+reqwest = { workspace = true }
 
 [dev-dependencies]
+aws-lc-rs = "=1.20.0"
 shipsure-db = { workspace = true, features = ["testing"] }
 
 [lints]

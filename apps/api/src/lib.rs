@@ -2,17 +2,21 @@
 //! domain, map the result (docs/BRIEF.md §4).
 #![forbid(unsafe_code)]
 
+pub mod auth;
 pub mod health;
+pub mod me;
 pub mod openapi;
 pub mod problem;
 pub mod routes;
 
+use std::sync::Arc;
+
 use actix_web::{
-    App, Error,
+    App, Error, HttpMessage,
     body::MessageBody,
     dev::{ServiceFactory, ServiceRequest, ServiceResponse},
     http::header,
-    middleware::DefaultHeaders,
+    middleware::{DefaultHeaders, Next, from_fn},
     web,
 };
 use shipsure_db::PgPool;
@@ -22,6 +26,37 @@ use shipsure_db::PgPool;
 pub struct AppState {
     /// Database pool (connects lazily).
     pub db: PgPool,
+    /// Access-token validator for the platform's user pool.
+    pub auth: Arc<auth::TokenValidator>,
+}
+
+/// Longest accepted `Authorization` header value.
+const MAX_TOKEN_BYTES: usize = 8 * 1024;
+
+/// Mark the request authenticated when it carries a valid access token. A
+/// missing or invalid token leaves it anonymous; the route's permission
+/// gate then decides (deny by default).
+async fn authenticate(
+    req: ServiceRequest,
+    next: Next<impl MessageBody>,
+) -> Result<ServiceResponse<impl MessageBody>, Error> {
+    let token = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .filter(|v| v.len() <= MAX_TOKEN_BYTES)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::to_owned);
+    if let (Some(token), Some(state)) = (token, req.app_data::<web::Data<AppState>>().cloned()) {
+        match state.auth.validate(&token).await {
+            Ok(caller) => {
+                req.extensions_mut().insert(routes::Authenticated);
+                req.extensions_mut().insert(caller);
+            }
+            Err(error) => tracing::debug!(%error, "access token rejected"),
+        }
+    }
+    next.call(req).await
 }
 
 /// Largest accepted request body (docs/BRIEF.md §5: input size limits).
@@ -57,6 +92,7 @@ pub fn app(
                     "max-age=31536000; includeSubDomains",
                 )),
         )
+        .wrap(from_fn(authenticate))
         .wrap(tracing_actix_web::TracingLogger::default())
         .configure(routes::configure)
         .default_service(web::to(|| async {
