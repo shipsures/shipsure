@@ -6,4 +6,11 @@
 !apps/api/
 !apps/worker/
 !crates/
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/web/
 **/target/
+**/node_modules/
+**/.next/
+**/*.tsbuildinfo

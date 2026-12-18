@@ -1,0 +1,8 @@
+{
+  "title": "Shipsure",
+  "signedInAs": "Signed in as {subject}",
+  "signIn": "Sign in",
+  "signOut": "Sign out",
+  "signedOut": "You are not signed in.",
+  "unavailable": "The service is unavailable right now. Please try again shortly."
+}

@@ -1,0 +1,8 @@
+{
+  "title": "Shipsure",
+  "signedInAs": "Inloggad som {subject}",
+  "signIn": "Logga in",
+  "signOut": "Logga ut",
+  "signedOut": "Du är inte inloggad.",
+  "unavailable": "Tjänsten är inte tillgänglig just nu. Försök igen om en stund."
+}

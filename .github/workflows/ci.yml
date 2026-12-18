@@ -81,6 +81,7 @@ jobs:
         run: |
           docker build --target api -t shipsure-api:ci .
           docker build --target worker -t shipsure-worker:ci .
+          docker build --target web -t shipsure-web:ci .
       - name: Fetch vulnerability database
         run: |
           for attempt in 1 2 3 4 5; do
@@ -92,7 +93,7 @@ jobs:
           exit 1
       - name: SBOM and scan
         run: |
-          for service in api worker; do
+          for service in api worker web; do
             syft scan "docker:shipsure-${service}:ci" -q -o "spdx-json=${RUNNER_TEMP}/${service}.spdx.json"
             grype "sbom:${RUNNER_TEMP}/${service}.spdx.json" --fail-on high -o table
           done
@@ -112,6 +113,14 @@ jobs:
           env: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec prettier --check .
+      - name: Web app (lint with zero warnings, type check, tests, build)
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          pnpm --filter @shipsure/web lint
+          pnpm --filter @shipsure/web typecheck
+          pnpm --filter @shipsure/web test
+          pnpm --filter @shipsure/web build
       - name: Dependency advisories (npm and Cargo lockfiles)
         run: osv-scanner scan source --recursive .
 

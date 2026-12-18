@@ -7,8 +7,16 @@
 # Tenant separation: schema, migrations, row-level security
 /crates/db/                      @SvenSjoqvist
 # Sign-in and sessions
-/apps/web/src/auth/              @SvenSjoqvist
-/apps/api/src/auth/              @SvenSjoqvist
+/apps/web/proxy.ts               @SvenSjoqvist
+/apps/web/next.config.ts         @SvenSjoqvist
+/apps/web/lib/api.ts             @SvenSjoqvist
+/apps/api/src/auth.rs            @SvenSjoqvist
+/apps/api/src/oidc.rs            @SvenSjoqvist
+/apps/api/src/signin.rs          @SvenSjoqvist
+/apps/api/src/routes.rs          @SvenSjoqvist
+/apps/api/src/lib.rs             @SvenSjoqvist
+/crates/domain/src/session.rs    @SvenSjoqvist
+/Dockerfile                      @SvenSjoqvist
 # Billing
 /apps/api/src/billing/           @SvenSjoqvist
 # Deploy pipeline and CI
