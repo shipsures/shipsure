@@ -43,7 +43,22 @@ jobs:
       - run: cargo test --workspace --all-targets --locked
       - run: python3 -I scripts/check-cloud-sdk.py
       - run: cargo deny check
-      - run: cargo audit
+      # Fetch the advisory database with retries: the fetch inside cargo audit
+      # fails on short network errors (2026-12-18, twice). The audit still
+      # fails if every attempt fails or any advisory matches.
+      - name: Fetch RustSec advisory database
+        run: |
+          for attempt in 1 2 3 4 5; do
+            rm -rf "$RUNNER_TEMP/advisory-db"
+            if git clone --quiet --depth 1 https://github.com/RustSec/advisory-db.git "$RUNNER_TEMP/advisory-db"; then
+              exit 0
+            fi
+            echo "fetch attempt $attempt failed; retrying"
+            sleep $((attempt * 10))
+          done
+          echo "could not fetch the advisory database" >&2
+          exit 1
+      - run: cargo audit --no-fetch --db "$RUNNER_TEMP/advisory-db"
 
   js:
     runs-on: ubuntu-24.04
