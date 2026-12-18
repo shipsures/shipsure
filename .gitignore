@@ -16,6 +16,8 @@ node_modules/
 
 # OpenTofu local-only files (decision 0016)
 backend.hcl
+backend.*.hcl
+!backend.example.hcl
 *_override.tf
 *.tfplan
 

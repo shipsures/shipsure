@@ -183,6 +183,11 @@ jobs:
         run: |
           tofu init -input=false -backend=false
           tofu validate
+      - name: Validate infra/platform/base
+        working-directory: infra/platform/base
+        run: |
+          tofu init -input=false -backend=false
+          tofu validate
       - name: Infrastructure-code scan (Checkov; skips carry reasons in code)
         run: >-
           docker run --rm -v "$PWD:/src" -w /src "$CHECKOV_IMAGE"
