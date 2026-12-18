@@ -12,6 +12,7 @@ permissions: {}
 
 env:
   MISE_VERSION: "2026.12.11"
+  MISE_ENV: ci # mise.ci.toml unsets the local AWS_PROFILE default
 
 jobs:
   bootstrap:

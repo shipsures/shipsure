@@ -1,0 +1,4 @@
+# Loaded when MISE_ENV=ci (set by every workflow). CI authenticates through
+# OIDC, so the local default profile from mise.toml must not be set there.
+[env]
+AWS_PROFILE = false
