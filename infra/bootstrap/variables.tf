@@ -48,6 +48,12 @@ variable "github_repository" {
   default     = "shipsures/shipsure"
 }
 
+variable "github_oidc_subject_prefix" {
+  description = "Prefix of GitHub's OIDC subject claim for this repository. The repository uses immutable subjects, which include the owner and repository ids (public identifiers), so a deleted and re-created repository with the same name cannot assume these roles. Read with: gh api repos/shipsures/shipsure/actions/oidc/customization/sub"
+  type        = string
+  default     = "repo:shipsures@370726331/shipsure@1502058015"
+}
+
 variable "monthly_budget_usd" {
   description = "Organisation development budget (decision 0013)."
   type        = number

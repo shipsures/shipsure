@@ -107,7 +107,7 @@ data "aws_iam_policy_document" "budget_action" {
 
   statement {
     actions   = ["organizations:DescribePolicy", "organizations:ListTargetsForPolicy", "organizations:DescribeOrganizationalUnit"]
-    resources = ["*"]
+    resources = [aws_organizations_policy.budget_brake.arn, local.ou["Platform"].arn]
   }
 }
 

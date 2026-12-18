@@ -22,6 +22,8 @@ lefthook = "2.3.3"
 gitleaks = "8.30.1"       # maintenance watched: see decision 0020
 cargo-deny = "0.22.3"
 cargo-audit = "0.23.0"
+osv-scanner = "2.8.0"     # npm and Cargo lockfile advisories
+zizmor = "1.33.1"         # GitHub Actions security linter
 
 [tasks.setup]
 description = "Install every pinned tool, the Rust toolchain, JS dependencies and git hooks"
@@ -60,4 +62,6 @@ run = [
   "cargo deny check",
   "cargo audit",
   "gitleaks git --redact --no-banner",
+  "zizmor --config .github/zizmor.yml .github/workflows",
+  "osv-scanner scan source --recursive .",
 ]

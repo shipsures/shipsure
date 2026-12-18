@@ -27,6 +27,7 @@ resource "aws_iam_service_linked_role" "config" {
 }
 
 resource "aws_config_configuration_recorder" "this" {
+  #checkov:skip=CKV2_AWS_48:cp-dev and cp-staging exclude network interfaces to keep recording costs in budget (decision 0013); other accounts record everything
   name     = "default"
   role_arn = aws_iam_service_linked_role.config.arn
 
@@ -41,11 +42,8 @@ resource "aws_config_configuration_recorder" "this" {
       }
     }
 
-    dynamic "recording_strategy" {
-      for_each = length(var.config_exclude_resource_types) > 0 ? [1] : []
-      content {
-        use_only = "EXCLUSION_BY_RESOURCE_TYPES"
-      }
+    recording_strategy {
+      use_only = length(var.config_exclude_resource_types) > 0 ? "EXCLUSION_BY_RESOURCE_TYPES" : "ALL_SUPPORTED_RESOURCE_TYPES"
     }
   }
 }

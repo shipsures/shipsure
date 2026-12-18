@@ -59,7 +59,8 @@ Each option and why it was not chosen.
 | [0020](0020-toolchain-and-task-runner.md) | Tool pinning (mise), task runner and git hooks (lefthook) | Accepted |
 | [0021](0021-aws-signup-advanced.md) | Create the management account with "Sign up for AWS (advanced)" | Accepted |
 | [0022](0022-four-member-accounts-for-now.md) | Four member accounts for now; wl-dev deferred | Accepted (temporary) |
-| [0023](0023-aws-foundations-design.md) | AWS foundations design (M0.5) | **Proposed** |
+| [0023](0023-aws-foundations-design.md) | AWS foundations design (M0.5) | Accepted (PR #6) |
+| [0024](0024-ci-pipeline-design.md) | CI pipeline design (M0.7) | Accepted |
 
 ## Open owner decisions
 

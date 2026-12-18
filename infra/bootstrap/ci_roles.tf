@@ -29,8 +29,8 @@ data "aws_iam_policy_document" "ci_plan_trust" {
       test     = "StringEquals"
       variable = "${local.github_oidc_host}:sub"
       values = [
-        "repo:${var.github_repository}:pull_request",
-        "repo:${var.github_repository}:ref:refs/heads/main",
+        "${var.github_oidc_subject_prefix}:pull_request",
+        "${var.github_oidc_subject_prefix}:ref:refs/heads/main",
       ]
     }
   }
@@ -102,7 +102,7 @@ data "aws_iam_policy_document" "ci_apply_trust" {
     condition {
       test     = "StringEquals"
       variable = "${local.github_oidc_host}:sub"
-      values   = ["repo:${var.github_repository}:environment:aws-bootstrap"]
+      values   = ["${var.github_oidc_subject_prefix}:environment:aws-bootstrap"]
     }
   }
 }
@@ -118,6 +118,7 @@ resource "aws_iam_role" "ci_apply" {
 # broad by necessity; the GitHub environment's required reviewer (the owner)
 # is the control.
 resource "aws_iam_role_policy_attachment" "ci_apply_admin" {
+  #checkov:skip=CKV_AWS_274:Bootstrap manages the organisation, SCPs and IAM; only the protected aws-bootstrap environment (owner review) can assume it (decision 0023)
   role       = aws_iam_role.ci_apply.name
   policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
 }

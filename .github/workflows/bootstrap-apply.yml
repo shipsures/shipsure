@@ -1,0 +1,70 @@
+# Applies infra/bootstrap after a merge to main. Runs only in the protected
+# environment aws-bootstrap, which needs the owner's approval (decision 0023).
+name: bootstrap-apply
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infra/bootstrap/**"
+      - "infra/modules/**"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bootstrap-apply
+  cancel-in-progress: false
+
+env:
+  MISE_VERSION: "2026.12.11"
+  MISE_ENV: ci # mise.ci.toml unsets the local AWS_PROFILE default
+
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    environment: aws-bootstrap
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: infra/bootstrap
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: opentofu
+          env: false
+      - name: Write local settings and mask account ids and emails
+        env:
+          BOOTSTRAP_TFVARS: ${{ secrets.BOOTSTRAP_TFVARS }}
+          BOOTSTRAP_BACKEND_HCL: ${{ secrets.BOOTSTRAP_BACKEND_HCL }}
+        run: |
+          printf '%s\n' "$BOOTSTRAP_TFVARS" > bootstrap.auto.tfvars
+          printf '%s\n' "$BOOTSTRAP_BACKEND_HCL" > backend.hcl
+          grep -ohE '[0-9]{12}|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+' bootstrap.auto.tfvars backend.hcl | sort -u | while read -r v; do echo "::add-mask::$v"; done
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_APPLY_ROLE_ARN }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - run: tofu init -input=false -no-color -backend-config=backend.hcl > /dev/null
+      - name: Plan
+        run: |
+          if ! tofu plan -input=false -no-color -out=apply.tfplan > plan.log 2>&1; then
+            grep -A6 '^Error' plan.log | sed -E 's/[0-9]{12}/<id>/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g'
+            exit 1
+          fi
+          tofu show -json apply.tfplan | python3 -I ../../scripts/plan-summary.py > summary.md
+          { echo "### infra/bootstrap apply"; echo; cat summary.md; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Apply
+        run: |
+          if ! tofu apply -input=false -no-color apply.tfplan > apply.log 2>&1; then
+            grep -A6 '^Error' apply.log | sed -E 's/[0-9]{12}/<id>/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g'
+            exit 1
+          fi
+          grep -E '^Apply complete' apply.log | tee -a "$GITHUB_STEP_SUMMARY"

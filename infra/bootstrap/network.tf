@@ -8,6 +8,7 @@ module "network_dev" {
 
   name       = "dev"
   cidr_block = "10.10.0.0/16"
+  azs        = ["${var.region}a", "${var.region}b"]
 }
 
 module "network_staging" {
@@ -16,4 +17,5 @@ module "network_staging" {
 
   name       = "staging"
   cidr_block = "10.20.0.0/16"
+  azs        = ["${var.region}a", "${var.region}b"]
 }

@@ -1,0 +1,199 @@
+# Every pull request and every push to main runs all checks (docs/BRIEF.md §4
+# Delivery, §5 Supply chain and Verification). A failing check blocks the
+# merge through the protect-main ruleset.
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MISE_VERSION: "2026.12.11"
+  MISE_ENV: ci # mise.ci.toml unsets the local AWS_PROFILE default
+  SEMGREP_IMAGE: "semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402" # 1.190.0
+  CHECKOV_IMAGE: "bridgecrew/checkov@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc" # 3.4.15
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: cargo-deny cargo-audit
+          env: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --all-targets --locked
+      - run: python3 -I scripts/check-cloud-sdk.py
+      - run: cargo deny check
+      - run: cargo audit
+
+  js:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: node pnpm osv-scanner
+          env: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec prettier --check .
+      - name: Dependency advisories (npm and Cargo lockfiles)
+        run: osv-scanner scan source --recursive .
+
+  docs:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./scripts/check-docs.sh
+
+  secrets:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: gitleaks
+          env: false
+      - name: Secrets and personal data in the full history
+        run: gitleaks git --redact --no-banner
+
+  semgrep:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Static analysis (blocks on ERROR severity)
+        run: >-
+          docker run --rm --network=host -v "$PWD:/src" -w /src "$SEMGREP_IMAGE"
+          semgrep scan --config p/default --metrics=off --error --severity ERROR
+
+  iac:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: opentofu
+          env: false
+      - run: tofu fmt -check -recursive infra
+      - name: Validate infra/bootstrap
+        working-directory: infra/bootstrap
+        run: |
+          tofu init -input=false -backend=false
+          tofu validate
+      - name: Infrastructure-code scan (Checkov; skips carry reasons in code)
+        run: >-
+          docker run --rm -v "$PWD:/src" -w /src "$CHECKOV_IMAGE"
+          -d infra --framework terraform --quiet --compact
+
+  workflows:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: zizmor
+          env: false
+      - name: GitHub Actions security lint (SHA pins, permissions, injection)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --config .github/zizmor.yml .github/workflows
+
+  bootstrap-plan:
+    # Same-repository pull requests only: forks and Dependabot get no AWS
+    # access. A skipped job counts as passing for the required check.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    defaults:
+      run:
+        working-directory: infra/bootstrap
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: opentofu
+          env: false
+      - name: Write local settings and mask account ids and emails
+        env:
+          BOOTSTRAP_TFVARS: ${{ secrets.BOOTSTRAP_TFVARS }}
+          BOOTSTRAP_BACKEND_HCL: ${{ secrets.BOOTSTRAP_BACKEND_HCL }}
+        run: |
+          printf '%s\n' "$BOOTSTRAP_TFVARS" > bootstrap.auto.tfvars
+          printf '%s\n' "$BOOTSTRAP_BACKEND_HCL" > backend.hcl
+          grep -ohE '[0-9]{12}|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+' bootstrap.auto.tfvars backend.hcl | sort -u | while read -r v; do echo "::add-mask::$v"; done
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_PLAN_ROLE_ARN }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - run: tofu init -input=false -no-color -backend-config=backend.hcl > /dev/null
+      - name: Plan (read-only roles in member accounts)
+        run: |
+          if ! tofu plan -input=false -no-color -var member_role_name=shipsure-ci-plan-readonly -out=ci.tfplan > plan.log 2>&1; then
+            echo "Plan failed. Errors (values redacted):"
+            grep -A6 '^Error' plan.log | sed -E 's/[0-9]{12}/<id>/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g'
+            exit 1
+          fi
+          tofu show -json ci.tfplan | python3 -I ../../scripts/plan-summary.py > summary.md
+          { echo "### infra/bootstrap plan"; echo; cat summary.md; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Comment the plan summary on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          { echo "<!-- bootstrap-plan -->"; echo "### infra/bootstrap plan"; echo; cat summary.md; echo; echo "_Read-only plan by CI. Values are never shown (decision 0016)._"; } > comment.md
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md --edit-last --create-if-none
