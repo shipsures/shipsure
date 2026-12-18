@@ -23,6 +23,13 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+    # eslint-config-next 16.5 supports ESLint 9 and TypeScript below 6.1.
+    # Lift these holds when it supports newer versions.
+    ignore:
+      - dependency-name: eslint
+        versions: [">= 10"]
+      - dependency-name: typescript
+        versions: [">= 6.1"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
