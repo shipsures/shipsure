@@ -154,6 +154,9 @@ registries = [
 multiple-versions = "warn"
 # Lint level for when a crate version requirement is `*`
 wildcards = "deny"
+# Internal workspace crates are referenced by path without a version; they are
+# unpublished (publish = false). Registry wildcards stay denied.
+allow-wildcard-paths = true
 # The graph highlighting used when creating dotgraphs for crates
 # with multiple versions
 # * lowest-version - The path to the lowest versioned duplicate is highlighted

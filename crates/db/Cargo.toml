@@ -12,9 +12,12 @@ sqlx = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 
+[features]
+# Throwaway PostgreSQL for integration tests (Docker CLI). Test targets only.
+testing = []
+
 [dev-dependencies]
-testcontainers = { workspace = true }
-testcontainers-modules = { workspace = true }
+shipsure-db = { path = ".", features = ["testing"] }
 
 [lints]
 workspace = true

@@ -5,10 +5,9 @@ use std::{collections::BTreeSet, time::Duration};
 
 use actix_web::{http::StatusCode, test as atest};
 use shipsure_api::{AppState, app, openapi::ApiDoc, routes};
+use shipsure_db::testing::TestDatabase;
 use shipsure_db::{PoolConfig, lazy_pool};
 use shipsure_domain::Permission;
-use testcontainers::{ImageExt, runners::AsyncRunner};
-use testcontainers_modules::postgres::Postgres;
 use utoipa::OpenApi;
 
 fn unreachable_db() -> Result<AppState, shipsure_db::DbError> {
@@ -52,15 +51,10 @@ async fn readyz_is_unavailable_without_a_database_and_leaks_nothing() {
 
 #[actix_web::test]
 async fn readyz_is_ready_when_the_database_answers() {
-    let pg = Postgres::default()
-        .with_tag("18-alpine")
-        .start()
-        .await
-        .expect("postgres");
-    let port = pg.get_host_port_ipv4(5432).await.expect("port");
+    let pg = TestDatabase::start().expect("postgres");
     let state = AppState {
         db: lazy_pool(&PoolConfig {
-            url: format!("postgres://postgres:postgres@127.0.0.1:{port}/postgres"),
+            url: pg.url.clone(),
             max_connections: 2,
             acquire_timeout: Duration::from_secs(5),
             require_tls: false,

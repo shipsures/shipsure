@@ -35,8 +35,6 @@ tracing = "=0.1.45"
 tracing-subscriber = { version = "=0.3.24", features = ["json", "env-filter"] }
 tracing-actix-web = "=0.7.26"
 utoipa = { version = "=6.0.0", features = ["actix_extras"] }
-testcontainers = "=0.29.2"
-testcontainers-modules = { version = "=0.16.0", features = ["postgres"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

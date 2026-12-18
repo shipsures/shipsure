@@ -6,6 +6,9 @@
 use std::time::Duration;
 
 pub use sqlx::PgPool;
+
+#[cfg(feature = "testing")]
+pub mod testing;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 
 /// Database errors, without connection strings or credentials.
