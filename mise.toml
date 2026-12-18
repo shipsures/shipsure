@@ -26,6 +26,8 @@ cargo-deny = "0.22.3"
 cargo-audit = "0.23.0"
 osv-scanner = "2.8.0"     # npm and Cargo lockfile advisories
 zizmor = "1.33.1"         # GitHub Actions security linter
+syft = "1.58.0"           # SBOM for container images (Anchore)
+grype = "0.124.0"         # container image vulnerability scan (Anchore)
 "cargo:sqlx-cli" = { version = "0.9.1", features = "postgres,rustls", default-features = false } # query cache for compile-time-checked SQL
 
 [tasks.setup]

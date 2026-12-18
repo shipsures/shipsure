@@ -4,6 +4,8 @@
 //! the observability baseline (M0.9).
 #![forbid(unsafe_code)]
 
+pub mod probe;
+
 use tracing_subscriber::{EnvFilter, fmt, prelude::*};
 
 /// Errors while installing the logger.

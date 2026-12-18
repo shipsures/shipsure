@@ -1,0 +1,9 @@
+# Build context: only what the Rust build needs.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!apps/api/
+!apps/worker/
+!crates/
+**/target/
