@@ -22,6 +22,8 @@ enum StartupError {
     Db(#[from] shipsure_db::DbError),
     #[error("server error")]
     Io(#[from] std::io::Error),
+    #[error("unhealthy: {0}")]
+    Probe(#[from] shipsure_telemetry::probe::ProbeError),
     #[error("cannot build the token validator")]
     Auth(#[from] reqwest::Error),
 }
@@ -39,6 +41,13 @@ fn var_or<T: std::str::FromStr>(name: &'static str, default: T) -> Result<T, Sta
 
 #[actix_web::main]
 async fn main() -> Result<(), StartupError> {
+    // `shipsure-api healthcheck`: the container health check (no shell in the image).
+    if env::args().nth(1).as_deref() == Some("healthcheck") {
+        use shipsure_telemetry::probe;
+        let bind: String = var_or("BIND_ADDR", "0.0.0.0:8080".to_owned())?;
+        probe::healthz(probe::loopback(&bind)?, probe::PROBE_TIMEOUT)?;
+        return Ok(());
+    }
     shipsure_telemetry::init("shipsure-api")?;
 
     let db = lazy_pool(&PoolConfig {

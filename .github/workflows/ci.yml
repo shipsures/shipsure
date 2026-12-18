@@ -60,6 +60,43 @@ jobs:
           exit 1
       - run: cargo audit --no-fetch --db "$RUNNER_TEMP/advisory-db"
 
+  # Container images: built from the root Dockerfile on arm64 (the Fargate
+  # architecture), then an SBOM (syft) and a vulnerability scan (grype) of
+  # each. Any high or critical finding fails the job (docs/BRIEF.md §5).
+  # Pushing, signing and signature checks happen in the deploy workflow.
+  images:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: syft grype
+          env: false
+      - name: Build images
+        run: |
+          docker build --target api -t shipsure-api:ci .
+          docker build --target worker -t shipsure-worker:ci .
+      - name: Fetch vulnerability database
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if grype db update; then exit 0; fi
+            echo "fetch attempt $attempt failed; retrying"
+            sleep $((attempt * 10))
+          done
+          echo "could not fetch the grype database" >&2
+          exit 1
+      - name: SBOM and scan
+        run: |
+          for service in api worker; do
+            syft scan "docker:shipsure-${service}:ci" -q -o "spdx-json=${RUNNER_TEMP}/${service}.spdx.json"
+            grype "sbom:${RUNNER_TEMP}/${service}.spdx.json" --fail-on high -o table
+          done
+
   js:
     runs-on: ubuntu-24.04
     permissions:
@@ -141,6 +178,10 @@ jobs:
         run: >-
           docker run --rm -v "$PWD:/src" -w /src "$CHECKOV_IMAGE"
           -d infra --framework terraform --quiet --compact
+      - name: Dockerfile scan (Checkov)
+        run: >-
+          docker run --rm -v "$PWD:/src" -w /src "$CHECKOV_IMAGE"
+          -f Dockerfile --framework dockerfile --quiet --compact
 
   workflows:
     runs-on: ubuntu-24.04

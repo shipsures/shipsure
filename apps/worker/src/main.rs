@@ -23,6 +23,8 @@ enum StartupError {
     Db(#[from] shipsure_db::DbError),
     #[error("server error")]
     Io(#[from] std::io::Error),
+    #[error("unhealthy: {0}")]
+    Probe(#[from] shipsure_telemetry::probe::ProbeError),
 }
 
 fn var(name: &'static str) -> Result<String, StartupError> {
@@ -88,6 +90,13 @@ async fn readyz(pool: web::Data<PgPool>) -> HttpResponse {
 
 #[actix_web::main]
 async fn main() -> Result<(), StartupError> {
+    // `shipsure-worker healthcheck`: the container health check (no shell in the image).
+    if env::args().nth(1).as_deref() == Some("healthcheck") {
+        use shipsure_telemetry::probe;
+        let bind: String = var_or("HEALTH_BIND_ADDR", "0.0.0.0:8081".to_owned())?;
+        probe::healthz(probe::loopback(&bind)?, probe::PROBE_TIMEOUT)?;
+        return Ok(());
+    }
     shipsure_telemetry::init("shipsure-worker")?;
     let pool = lazy_pool(&PoolConfig {
         url: var("DATABASE_URL")?,

@@ -30,6 +30,8 @@
 
 ## Done
 
+- 2026-12-18: M0.8 step 4: container images (root `Dockerfile`, targets `api` and `worker`). Static musl binaries built with cargo-auditable on distroless `static` (non-root 65532, no shell, read-only root filesystem works); 26 MB and 39 MB. A glibc base carried 10 unfixed high CVEs, so it was dropped rather than ignored. `<binary> healthcheck` probes `/healthz` for the container health check. CI job `images` (arm64): build, SBOM (syft), scan (grype, fails on high). Checkov scans the Dockerfile (50 pass). Dependabot updates base images. CI also retries the RustSec database fetch (#17).
+
 - 2026-12-18: M0.8 steps 1 and 3 in code: API with Cognito token validation (#14, merged); worker with outbox relay, idempotent SQS consumer, SQS on ElasticMQ in tests, compile-time-checked SQL with a committed query cache (`mise run sqlx-prepare`).
 
 - 2026-12-18: Decision 0025 accepted (cheap temporary environments, ~USD 0.21/h while running). Owner chose to wait on buying `shipsure.se` (USD 32/year in Route 53, available 2026-12-18).
