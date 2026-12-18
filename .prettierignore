@@ -1,0 +1,6 @@
+# Markdown is left as written: table re-alignment would churn every docs change.
+*.md
+pnpm-lock.yaml
+mise.lock
+target/
+private/

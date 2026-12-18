@@ -5,7 +5,7 @@ Rules for every agent and every session working on this repository. It condenses
 ## 0. Session protocol (do this every time)
 
 **Start**
-1. Read this file, then `CURRENT_MILESTONE.md`.
+1. Read this file, then `CURRENT_MILESTONE.md`. On a fresh machine: `brew install mise && mise run setup` (decision 0020).
 2. Read the plan sections the milestone names (`docs/plan/BUILD_PLAN.md` maps sections to work areas). Always re-read `docs/plan/02-principles-and-hard-rules.md` before touching the gate, sign-off, tenancy, IAM, network or the pipeline.
 3. Check `docs/decisions/README.md` for decisions that affect the work. Code depends only on `Accepted` notes.
 4. If the milestone depends on an Open owner decision, stop and ask.
@@ -163,7 +163,8 @@ Order: 0 Foundations → 1 Walking skeleton → 2 Pipeline and hosting on AWS �
   git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$T" | base64)" push -u origin <branch>
   GH_TOKEN="$T" gh pr create ...
   ```
-  Never print the token, put it in a remote URL, or write it to a file. Every pull request needs the owner's approval (ruleset `protect-main`). PRs touching tenant separation, sign-in, billing, the deploy pipeline, the gate, IAM or network rules wait for the owner's review (enforced by `CODEOWNERS`). Others may merge when every check passes.
+  Never print the token, put it in a remote URL, or write it to a file. Every pull request needs the owner's approval (ruleset `protect-main`).
+- **Do not stack pull requests.** Base every pull request on `main`. If work depends on an unmerged pull request, wait for it or add to that pull request. Merging one stacked pull request into another makes the owner the last pusher, and `protect-main` then refuses the owner's own approval (2026-12-18, PR #3). PRs touching tenant separation, sign-in, billing, the deploy pipeline, the gate, IAM or network rules wait for the owner's review (enforced by `CODEOWNERS`). Others may merge when every check passes.
 - **Stop and ask** before anything that spends beyond the dev budget, touches production credentials, deletes data or resources, creates an AWS account, changes DNS, buys something, requests a quota, or cannot be undone.
 - When a requirement is unclear or two sources conflict, ask. Do not invent requirements; do not guess.
 - **Never weaken a check to make it pass.** No lowered threshold, skipped test, lint exception or widened IAM policy without owner approval and a decision note.
@@ -201,7 +202,7 @@ These keep code, docs and decisions in step. A PR that breaks one is not done.
 - Customer-facing text is plain Swedish (English second), no cloud or code terms, always through i18n.
 
 **Before ending a session or opening a PR**
-- [ ] `scripts/check-docs.sh` passes (links resolve, decision index complete, required files present)
+- [ ] `mise run lint` and `mise run test` pass (formatting, Clippy, cloud-SDK boundary, docs links, cargo-deny, cargo-audit, gitleaks)
 - [ ] Every rule in §3 still holds for what you touched
 - [ ] Docs in the table above updated
 - [ ] `CURRENT_MILESTONE.md` updated
