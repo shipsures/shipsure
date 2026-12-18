@@ -2,132 +2,13 @@
 //! audience, expiry and token use on every request). Tokens are signed with
 //! a key generated for each run; no private key is ever committed.
 
-use std::{
-    sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
-
 use actix_web::{http::StatusCode, test as atest};
-use aws_lc_rs::{
-    rand::SystemRandom,
-    rsa::{KeyPair, KeySize},
-    signature::{KeyPair as _, RSA_PKCS1_SHA256},
-};
-use jsonwebtoken::jwk::JwkSet;
-use serde_json::{Value, json};
-use shipsure_api::{AppState, app, auth::TokenValidator};
-use shipsure_db::{PoolConfig, lazy_pool};
+use serde_json::json;
+use shipsure_api::app;
 
 #[cfg(test)]
-mod support {
-    use super::*;
-
-    pub const ISSUER: &str = "https://cognito-idp.eu-north-1.amazonaws.com/eu-north-1_TEST";
-    pub const CLIENT: &str = "test-client";
-    pub const KID: &str = "test-key";
-
-    pub fn b64(bytes: &[u8]) -> String {
-        const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-        let mut out = String::new();
-        for chunk in bytes.chunks(3) {
-            let n = chunk
-                .iter()
-                .enumerate()
-                .fold(0u32, |acc, (i, b)| acc | (u32::from(*b) << (16 - 8 * i)));
-            for i in 0..=chunk.len() {
-                out.push(char::from(A[((n >> (18 - 6 * i)) & 63) as usize]));
-            }
-        }
-        out
-    }
-
-    pub struct Issuer {
-        key: KeyPair,
-    }
-
-    impl Issuer {
-        pub fn new() -> Self {
-            Self {
-                key: KeyPair::generate(KeySize::Rsa2048).expect("generate key"),
-            }
-        }
-
-        pub fn jwks(&self, kid: &str) -> JwkSet {
-            let public = self.key.public_key();
-            serde_json::from_value(json!({ "keys": [{
-                "kty": "RSA", "alg": "RS256", "use": "sig", "kid": kid,
-                "n": b64(public.modulus().big_endian_without_leading_zero()),
-                "e": b64(public.exponent().big_endian_without_leading_zero()),
-            }]}))
-            .expect("jwks")
-        }
-
-        pub fn sign(&self, header: &Value, claims: &Value) -> String {
-            let signing_input = format!(
-                "{}.{}",
-                b64(header.to_string().as_bytes()),
-                b64(claims.to_string().as_bytes())
-            );
-            let mut sig = vec![0; self.key.public_modulus_len()];
-            self.key
-                .sign(
-                    &RSA_PKCS1_SHA256,
-                    &SystemRandom::new(),
-                    signing_input.as_bytes(),
-                    &mut sig,
-                )
-                .expect("sign");
-            format!("{signing_input}.{}", b64(&sig))
-        }
-
-        pub fn token(&self, claims: &Value) -> String {
-            self.sign(&json!({ "alg": "RS256", "kid": KID, "typ": "JWT" }), claims)
-        }
-    }
-
-    pub fn now() -> u64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock")
-            .as_secs()
-    }
-
-    pub fn access_claims() -> Value {
-        json!({
-            "sub": "user-123", "iss": ISSUER, "client_id": CLIENT, "token_use": "access",
-            "exp": now() + 600, "iat": now(), "scope": "openid",
-        })
-    }
-
-    pub fn state(jwks: &JwkSet) -> AppState {
-        AppState {
-            auth: Arc::new(TokenValidator::with_keys(ISSUER, CLIENT, jwks)),
-            db: lazy_pool(&PoolConfig {
-                url: "postgres://nobody:nothing@127.0.0.1:1/none".to_owned(),
-                max_connections: 1,
-                acquire_timeout: Duration::from_millis(300),
-                require_tls: false,
-            })
-            .expect("pool"),
-        }
-    }
-
-    pub async fn get_me(state: AppState, token: Option<&str>) -> (StatusCode, String) {
-        let srv = atest::init_service(app(state)).await;
-        let mut req = atest::TestRequest::get().uri("/v1/me");
-        if let Some(t) = token {
-            req = req.insert_header(("authorization", format!("Bearer {t}")));
-        }
-        let res = atest::call_service(&srv, req.to_request()).await;
-        let status = res.status();
-        (
-            status,
-            String::from_utf8(atest::read_body(res).await.to_vec()).expect("utf8"),
-        )
-    }
-}
-
-use support::*;
+mod common;
+use common::*;
 
 #[actix_web::test]
 async fn valid_access_token_identifies_the_caller() {

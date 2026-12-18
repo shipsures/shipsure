@@ -2068,6 +2068,7 @@ dependencies = [
  "rustls-platform-verifier",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
@@ -2338,8 +2339,10 @@ dependencies = [
 name = "shipsure-api"
 version = "0.0.0"
 dependencies = [
+ "actix-http",
  "actix-web",
  "aws-lc-rs",
+ "base64 0.23.1",
  "jsonwebtoken",
  "reqwest",
  "serde",
@@ -2351,6 +2354,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-actix-web",
+ "url",
  "utoipa",
 ]
 

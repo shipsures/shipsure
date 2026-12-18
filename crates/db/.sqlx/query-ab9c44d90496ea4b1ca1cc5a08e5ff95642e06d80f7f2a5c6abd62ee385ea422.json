@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO login_attempts (state_hash, code_verifier, nonce, return_to, expires_at)\n         VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5::float8))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Text",
+        "Text",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ab9c44d90496ea4b1ca1cc5a08e5ff95642e06d80f7f2a5c6abd62ee385ea422"
+}

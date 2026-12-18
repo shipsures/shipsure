@@ -5,9 +5,11 @@
 pub mod auth;
 pub mod health;
 pub mod me;
+pub mod oidc;
 pub mod openapi;
 pub mod problem;
 pub mod routes;
+pub mod signin;
 
 use std::sync::Arc;
 
@@ -20,41 +22,76 @@ use actix_web::{
     web,
 };
 use shipsure_db::PgPool;
+use shipsure_domain::session;
 
 /// Shared state for handlers.
 #[derive(Debug, Clone)]
 pub struct AppState {
     /// Database pool (connects lazily).
     pub db: PgPool,
-    /// Access-token validator for the platform's user pool.
+    /// Access- and ID-token validator for the platform's user pool.
     pub auth: Arc<auth::TokenValidator>,
+    /// The user pool's sign-in endpoints and this environment's origin.
+    pub oidc: Arc<oidc::OidcClient>,
 }
 
 /// Longest accepted `Authorization` header value.
 const MAX_TOKEN_BYTES: usize = 8 * 1024;
 
-/// Mark the request authenticated when it carries a valid access token. A
-/// missing or invalid token leaves it anonymous; the route's permission
-/// gate then decides (deny by default).
-async fn authenticate(
-    req: ServiceRequest,
-    next: Next<impl MessageBody>,
-) -> Result<ServiceResponse<impl MessageBody>, Error> {
-    let token = req
+/// Who the request comes from, if anyone: a valid bearer access token
+/// (non-browser clients) or a live session cookie (browsers). A
+/// cookie-authenticated request with an unsafe method must come from the
+/// platform's own origin, or it stays anonymous (CSRF protection).
+async fn identify(req: &ServiceRequest, state: &AppState) -> Option<auth::Caller> {
+    let bearer = req
         .headers()
         .get(header::AUTHORIZATION)
         .filter(|v| v.len() <= MAX_TOKEN_BYTES)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .map(str::to_owned);
-    if let (Some(token), Some(state)) = (token, req.app_data::<web::Data<AppState>>().cloned()) {
-        match state.auth.validate(&token).await {
-            Ok(caller) => {
-                req.extensions_mut().insert(routes::Authenticated);
-                req.extensions_mut().insert(caller);
+        .and_then(|v| v.strip_prefix("Bearer "));
+    if let Some(token) = bearer {
+        return match state.auth.validate(token).await {
+            Ok(caller) => Some(caller),
+            Err(error) => {
+                tracing::debug!(%error, "access token rejected");
+                None
             }
-            Err(error) => tracing::debug!(%error, "access token rejected"),
+        };
+    }
+    let session_id = signin::session_id(req.headers())?;
+    if session::is_unsafe_method(req.method().as_str())
+        && !signin::same_origin(req.request(), &state.oidc.config().public_origin)
+    {
+        tracing::debug!("cookie request from another origin ignored");
+        return None;
+    }
+    match shipsure_db::sessions::touch_session(
+        &state.db,
+        &signin::hash(&session_id),
+        session::IDLE_TIMEOUT_SECS,
+    )
+    .await
+    {
+        Ok(subject) => subject.map(|subject| auth::Caller { subject }),
+        Err(error) => {
+            tracing::warn!(%error, "session lookup failed");
+            None
         }
+    }
+}
+
+/// Mark the request authenticated when [`identify`] finds a caller. Anyone
+/// else stays anonymous; the route's permission gate then decides (deny by
+/// default).
+async fn authenticate(
+    req: ServiceRequest,
+    next: Next<impl MessageBody>,
+) -> Result<ServiceResponse<impl MessageBody>, Error> {
+    if let Some(state) = req.app_data::<web::Data<AppState>>().cloned()
+        && let Some(caller) = identify(&req, &state).await
+    {
+        req.extensions_mut().insert(routes::Authenticated);
+        req.extensions_mut().insert(caller);
     }
     next.call(req).await
 }

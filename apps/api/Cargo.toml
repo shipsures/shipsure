@@ -25,9 +25,12 @@ tracing-actix-web = { workspace = true }
 utoipa = { workspace = true }
 jsonwebtoken = { workspace = true }
 reqwest = { workspace = true }
+aws-lc-rs = { workspace = true }
+base64 = { workspace = true }
+url = { workspace = true }
 
 [dev-dependencies]
-aws-lc-rs = "=1.20.0"
+actix-http = "=3.23.2" # the request type in test helpers; same version as actix-web uses
 shipsure-db = { workspace = true, features = ["testing"] }
 
 [lints]
