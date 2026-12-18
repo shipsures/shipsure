@@ -72,6 +72,8 @@ Until M0.5 builds the budgets in code, one budget catches surprises. M0.5 import
 
 **Done when:** the budget shows in the Budgets list with three alert thresholds.
 
+*Acceptable interim:* AWS's **Zero-Spend Budget** template (alerts on any charge) also works as the safety net while nothing is built; M0.5 then creates `shipsure-org-monthly` in code and removes the zero-spend budget.
+
 ## Step 6. Set up IAM Identity Center
 
 1. Open **IAM Identity Center** in **eu-north-1** → **Enable**. Under *Instance configuration* choose **Single-Region instance** (Europe (Stockholm)), then **Enable**.
@@ -115,6 +117,8 @@ In **AWS Organizations → AWS accounts**:
    Leave the IAM role name as AWS suggests (`OrganizationAccountAccessRole`). M0.5 reviews and restricts it.
 
    **Do not create `cp-prod` or `wl-prod` yet** (decision 0008: Phase 4 and Phase 2).
+
+   **Account quota.** A new organisation may allow only **5 accounts in total** (management included). If creation fails with "You have exceeded the allowed number of AWS accounts", either request an increase (console Region **US East (N. Virginia)** → **Service Quotas → AWS Organizations → Maximum number of accounts → Request increase at account level**, value 10) or stop at four members and follow [decision 0022](../decisions/0022-four-member-accounts-for-now.md).
 
 3. Record each account's **12-digit id** in `private/aws-accounts.md`. Not in the repository.
 

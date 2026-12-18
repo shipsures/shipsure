@@ -1,7 +1,7 @@
 # Current milestone
 
 - Phase: **0 — Foundations** (plan: `docs/phases/phase-0-plan.md`, status: draft, awaiting owner approval)
-- Milestone: **M0.4 — AWS bootstrap**: runbook written; **waiting for the owner to perform it** (M0.2, M0.3, M0.4 docs in review)
+- Milestone: **M0.5 — AWS foundations in OpenTofu** next (M0.4 done and verified; M0.2, M0.3, M0.4 docs in review)
 - Last updated: 2026-12-18
 
 ## Acceptance criteria (M0.1)
@@ -30,6 +30,8 @@
 
 ## Done
 
+- 2026-12-18: **M0.4 AWS bootstrap performed by the owner and verified** (read-only checks, `shipsure-mgmt-ro`): organisation with all features and SCPs enabled; 5 active accounts (management, log-archive, security, cp-dev, cp-staging); OUs Security/Platform/Workloads; root credentials management and root sessions on; management root has MFA and no access keys; no IAM users; one single-Region Identity Center instance in eu-north-1 with MFA; owner has AdministratorAccess and ReadOnlyAccess in all 5 accounts; SSO CLI profiles `shipsure-<account>-<ro|admin>` work. Deviations: account quota is 5 so `wl-dev` is deferred (decision 0022); safety-net budget is AWS's Zero-Spend Budget, the USD 60 budget moves into code in M0.5.
+
 - 2026-12-18: M0.4 runbook `docs/runbooks/aws-bootstrap.md` opened as a pull request (decision 0021: sign up with the advanced option). AWS CLI 2.44.3 pinned in mise.
 
 - 2026-12-18: M0.3 threat model v0 opened as a pull request: 44 threats (STRIDE, 12 trust boundaries, 11 assets) each with control, test, phase and status; all 69 brief §5 requirements mapped to phases. Covers every row of plan §18, plan §8 guardrails and the Phase 0 threats table.
@@ -51,8 +53,8 @@
 1. Owner checks trademarks and buys `shipsure.se`.
 2. Owner sets the token budget (Q10).
 3. Owner reviews and merges PR #3 (M0.2), then the M0.3 pull request.
-4. Owner follows `docs/runbooks/aws-bootstrap.md` (about 1–2 hours) and says when done; the agent then runs the Step 10 read-only checks.
-5. Then M0.5: AWS foundations in OpenTofu (imports the accounts and budget from the runbook).
+4. M0.5: AWS foundations in OpenTofu in the existing accounts (imports the organisation, OUs and accounts; creates the USD 60 budget in code).
+5. Before M0.6: owner decides on `wl-dev` (decision 0022).
 5. M0.3 threat model v0 can start in parallel.
 
 ## Blocked
@@ -62,6 +64,9 @@
 - Pull requests are opened as `shipsures-agent[bot]` (see AGENTS.md §10); `protect-main` requires the owner's approval and code-owner review.
 
 ## Notes for the next session
+
+- The owner's machine has old AWS profiles for **another project** (`default`, `sven`, `montego-new`, us-west-1). Leave them alone. `mise.toml` sets `AWS_PROFILE=shipsure-mgmt-ro` inside this repo; always pass an explicit Shipsure profile for writes.
+- Sign in: `aws sso login --sso-session shipsure`. Account ids are in `private/aws-accounts.md`, never in the repo.
 
 - gitleaks maintenance is on watch (0020); revisit when building CI (M0.7).
 - M0.2 acceptance "a fresh clone sets up with one command" was run on this machine only; CI (M0.7) proves it on a clean runner.
