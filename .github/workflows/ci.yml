@@ -181,9 +181,11 @@ jobs:
           aws-region: eu-north-1
           mask-aws-account-id: true
       - run: tofu init -input=false -no-color -backend-config=backend.hcl > /dev/null
+      # Read-only plans never write state, so they take no lock: a cancelled
+      # run (for example after a force-push) cannot leave a stale lock behind.
       - name: Plan (read-only roles in member accounts)
         run: |
-          if ! tofu plan -input=false -no-color -var member_role_name=shipsure-ci-plan-readonly -out=ci.tfplan > plan.log 2>&1; then
+          if ! tofu plan -input=false -no-color -lock=false -var member_role_name=shipsure-ci-plan-readonly -out=ci.tfplan > plan.log 2>&1; then
             echo "Plan failed. Errors (values redacted):"
             grep -A6 '^Error' plan.log | sed -E 's/[0-9]{12}/<id>/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g'
             exit 1

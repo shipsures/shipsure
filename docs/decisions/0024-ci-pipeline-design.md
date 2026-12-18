@@ -26,6 +26,7 @@
 - AWS access only through OIDC roles from `infra/bootstrap` (TM-031). No AWS keys exist anywhere. The roles trust GitHub's **immutable subject** for this repository (`repo:shipsures@<owner-id>/shipsure@<repo-id>:…`), so a deleted and re-created repository with the same name cannot assume them. The first CI run failed until the trust used this format.
 - Account ids, the alert email and role ARNs are not secret, but they must not appear in public logs. They are stored as **GitHub Actions secrets**, so GitHub masks them, and each job also masks every account id and email it reads. This does not conflict with "secrets only in Secrets Manager", which is about credentials; no credential is stored in GitHub.
 - Plans are published only as a summary of resource addresses and actions (`scripts/plan-summary.py`), never values.
+- Read-only plans (pull requests, drift) run with `-lock=false` and the plan role cannot write lock files; only the protected apply takes the state lock. Added after a cancelled run left a stale lock (2026-12-18).
 - Jobs that touch AWS run only for same-repository pull requests (not forks, not Dependabot) and from main. The apply role is reachable only from the `aws-bootstrap` environment, limited to protected branches, with the owner as required reviewer.
 - Fork pull requests need approval before any workflow runs. Workflow tokens are read-only by default, and Actions cannot approve pull requests.
 
