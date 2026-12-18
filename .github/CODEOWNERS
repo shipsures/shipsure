@@ -1,0 +1,5 @@
+# Every change needs the owner's review (ruleset protect-main, decision 0019).
+# M0.2 adds explicit entries for the critical areas named in docs/BRIEF.md §9:
+# tenant separation, sign-in, billing, the deploy pipeline, the safety gate,
+# IAM and network rules.
+* @SvenSjoqvist

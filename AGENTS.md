@@ -156,7 +156,14 @@ Order: 0 Foundations → 1 Walking skeleton → 2 Pipeline and hosting on AWS �
 
 ## 10. How to work
 
-- Never push to main. Open pull requests. PRs touching tenant separation, sign-in, billing, the deploy pipeline, the gate, IAM or network rules wait for the owner's review (enforced by `CODEOWNERS`). Others may merge when every check passes.
+- Never push to main. Open pull requests **as `shipsures-agent[bot]`**, never with the owner's login (decision 0019):
+  ```bash
+  T="$(scripts/agent-gh-token.sh)"   # 1-hour token, this repository only
+  git -c user.name='shipsures-agent[bot]' -c user.email='370733489+shipsures-agent[bot]@users.noreply.github.com' commit ...
+  git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$T" | base64)" push -u origin <branch>
+  GH_TOKEN="$T" gh pr create ...
+  ```
+  Never print the token, put it in a remote URL, or write it to a file. Every pull request needs the owner's approval (ruleset `protect-main`). PRs touching tenant separation, sign-in, billing, the deploy pipeline, the gate, IAM or network rules wait for the owner's review (enforced by `CODEOWNERS`). Others may merge when every check passes.
 - **Stop and ask** before anything that spends beyond the dev budget, touches production credentials, deletes data or resources, creates an AWS account, changes DNS, buys something, requests a quota, or cannot be undone.
 - When a requirement is unclear or two sources conflict, ask. Do not invent requirements; do not guess.
 - **Never weaken a check to make it pass.** No lowered threshold, skipped test, lint exception or widened IAM policy without owner approval and a decision note.
