@@ -1,7 +1,7 @@
 # Current milestone
 
 - Phase: **0 — Foundations** (plan: `docs/phases/phase-0-plan.md`, status: draft, awaiting owner approval)
-- Milestone: **M0.7 — CI**: in review (M0.5 applied; re-run `mise run verify-aws` until the 3 WAIT checks pass, by 2026-12-19)
+- Milestone: **M0.7 — CI**: done. Next build milestone **M0.8 — CD to dev and staging + thin slice**
 - Last updated: 2026-12-18
 
 ## Acceptance criteria (M0.1)
@@ -29,6 +29,15 @@
 `docs/plan/00`, `02`, `04`, `19`, `21`.
 
 ## Done
+
+- 2026-12-18: **M0.7 CI merged (#10) and proven.**
+  - All 8 `ci` jobs pass on main; `bootstrap-plan` runs in CI with read-only roles: no changes.
+  - First CI runs failed and were fixed: GitHub's immutable OIDC subject (trust updated, applied with the owner's OK), and the local `AWS_PROFILE` leaking into CI through mise shims (`mise.ci.toml`).
+  - `bootstrap-apply` after the merge waited for the owner's approval in `aws-bootstrap`, then: "Apply complete! Resources: 0 added, 0 changed, 0 destroyed."
+  - `protect-main` now requires all 8 checks (not "up to date with main", which would make the owner the last pusher). No bypass actors.
+  - **Gate proof (#11):** a deliberately broken docs link failed the required `docs` check; merge refused with "the base branch policy prohibits the merge". PR closed unmerged.
+  - Public CI logs checked: no account ids or emails.
+- 2026-12-18: `verify-aws`: 15 pass, 2 wait. Access Analyzer active. Security Hub: all members except the **management account**; GuardDuty: 0 of 4 members so far.
 
 - 2026-12-18: M0.7 pipeline opened as a pull request: `ci`, `bootstrap-apply`, `drift` workflows; Dependabot; zizmor; Checkov fixes (3 in-place infra updates: state key policy, budget brake role, CI plan role) and 25 reasoned skips. Decision 0024. Repository settings: Actions SHA-pinning policy, read-only tokens, fork approval, `aws-bootstrap` environment, Actions secrets.
 
@@ -65,8 +74,8 @@
 1. Owner checks trademarks and buys `shipsure.se`.
 2. Owner sets the token budget (Q10).
 3. Owner approves and merges PR #3 (now M0.2 + M0.3 + M0.4).
-4. Re-run `mise run verify-aws` on 2026-12-19; if GuardDuty members are still 0, add explicit `aws_guardduty_member` resources.
-7. After the M0.7 merge: `bootstrap-apply` applies the 3 in-place updates (owner approves the environment), then the `protect-main` ruleset gets the required checks; then the demo PR with a failing check (Phase 0 gate).
+4. On 2026-12-19: re-run `mise run verify-aws`. If GuardDuty members are still 0, enrol accounts explicitly in code; enrol the management account in Security Hub explicitly (it is not added by central configuration).
+7. Next: M0.8 (thin slice on ECS, ALB, CloudFront+WAF, RDS, S3, SQS, Secrets Manager, Cognito; temporary staging). M0.6 spikes wait for the owner's `wl-dev` and token-budget decisions.
 5. Before M0.6: owner decides on `wl-dev` (decision 0022).
 5. M0.3 threat model v0 can start in parallel.
 
