@@ -21,7 +21,7 @@ Placeholders used below: `<ALERT>` is the local part of `ALERT_EMAIL` (before `@
 
 ## Step 1. Create the management account
 
-1. Go to the AWS sign-up page and choose **Sign up for AWS (advanced)**.
+1. Open **https://signin.aws.amazon.com/signup?request_type=register** (the link AWS's "Sign up for AWS (advanced)" guide uses). It must end in `request_type=register` and ask for a **root user email address and account name**. If it asks you to sign in with Google, Apple, GitHub or an AWS Builder ID, you are in the "new" flow (`request_type=builderId`): go back.
    - **Do not** choose "Sign up for AWS (new)". AWS documents that the new option has AWS manage the organisation's service and resource control policies ("If you want to create your own, use Sign up for AWS (advanced)"), and it has no IAM Access Analyzer and cannot remove member accounts. The brief needs our own SCPs as code and Access Analyzer.
 2. Root user email: `<ALERT>+aws-management@<DOMAIN>`. Account name: `shipsure-management`.
 3. Account type: **Business**, with your details.
