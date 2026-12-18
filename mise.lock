@@ -121,6 +121,15 @@ checksum_source = "mise-versions"
 url = "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-pc-windows-msvc.tar.gz"
 url_api = "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/assets/826474249"
 
+[[tools."cargo:sqlx-cli"]]
+version = "0.9.1"
+backend = "cargo:sqlx-cli"
+specifiers = ["0.9.1"]
+
+[tools."cargo:sqlx-cli".options]
+default-features = "false"
+features = "postgres,rustls"
+
 [[tools.gitleaks]]
 version = "8.30.1"
 backend = "aqua:gitleaks/gitleaks"

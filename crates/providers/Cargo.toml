@@ -1,11 +1,18 @@
 [package]
 name = "shipsure-providers"
-description = "The Provider trait"
+description = "The Provider trait and cloud-neutral platform interfaces"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 repository.workspace = true
+
+[features]
+# In-memory implementations for tests. Test targets only.
+testing = []
+
+[dependencies]
+thiserror = { workspace = true }
 
 [lints]
 workspace = true
