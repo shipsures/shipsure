@@ -11,7 +11,7 @@ Rules for every agent and every session working on this repository. It condenses
 4. If the milestone depends on an Open owner decision, stop and ask.
 
 **End**
-1. Update `CURRENT_MILESTONE.md`: done, next, blocked, and anything the next session must know.
+1. Record progress (§10 "Progress notes"): in a pull request, a new file in `docs/progress/`; outside one, `CURRENT_MILESTONE.md`. Cover done, next, blocked, and anything the next session must know.
 2. Run the consistency checklist (§11) for anything you changed.
 3. Report honestly: what you ran, what passed, what you could not run and why.
 
@@ -89,7 +89,7 @@ crates/     domain/ (types + state machines, NO I/O) · db/ (SQLx + migrations) 
 packages/   api-client/ (generated) · ui/ · sdk-rust/
 templates/  backend-rust-actix/ · frontend-react-static/ · frontend-nextjs/ · stack-rubric.yaml
 infra/      bootstrap/ · platform/ · modules/
-docs/       BRIEF.md · plan/ · decisions/ · threat-model/ · runbooks/ · phases/ · archive/ (read-only)
+docs/       BRIEF.md · plan/ · decisions/ · threat-model/ · runbooks/ · phases/ · progress/ · archive/ (read-only)
 ```
 
 - The plan's `Provider` interface is a Rust trait in `crates/providers` with the same methods. **All AWS calls live in `crates/providers/aws`; no other crate imports an AWS SDK.** `azure/` arrives only in Phase 6.
@@ -156,6 +156,8 @@ Order: 0 Foundations → 1 Walking skeleton → 2 Pipeline and hosting on AWS �
 
 ## 10. How to work
 
+- **Progress notes: one new file per pull request.** A feature pull request never edits `CURRENT_MILESTONE.md`. It adds `docs/progress/YYYY-MM-DD-<branch>.md` instead. New files never conflict, so open pull requests cannot block each other through shared notes (2026-12-18, PR #19). `CURRENT_MILESTONE.md` is refreshed from those notes in its own small `docs:` pull request, opened only when no other pull request is open.
+- **Conflicts are the agent's job.** The owner never uses GitHub's "Resolve conflicts" or "Update branch" buttons. Either would make the owner the last pusher, and `protect-main` then refuses the owner's own approval. The agent rebases on `main` and force-pushes with `--force-with-lease` as `shipsures-agent[bot]`.
 - Never push to main. Open pull requests **as `shipsures-agent[bot]`**, never with the owner's login (decision 0019):
   ```bash
   T="$(scripts/agent-gh-token.sh)"   # 1-hour token, this repository only
@@ -191,7 +193,7 @@ These keep code, docs and decisions in step. A PR that breaks one is not done.
 | A phase's status | `docs/phases/ROADMAP.md` |
 | An owner decision's status | `docs/decisions/README.md` (status table) and the Project facts table above |
 | Customer-facing text | Swedish and English message files (no hard-coded strings) |
-| Milestone progress | `CURRENT_MILESTONE.md` |
+| Milestone progress | A new note in `docs/progress/` (never `CURRENT_MILESTONE.md` in a feature pull request; see §10) |
 
 **Naming and conventions**
 - Ids: prefixed, sortable (`ws_`, `usr_`, `prj_`, `ses_`, `chg_`, `gd_`, `rev_`, `so_`, `rel_`, `evt_`). Pick a new prefix in a decision note and add it here.
@@ -205,5 +207,5 @@ These keep code, docs and decisions in step. A PR that breaks one is not done.
 - [ ] `mise run lint` and `mise run test` pass (formatting, Clippy, cloud-SDK boundary, docs links, cargo-deny, cargo-audit, gitleaks)
 - [ ] Every rule in §3 still holds for what you touched
 - [ ] Docs in the table above updated
-- [ ] `CURRENT_MILESTONE.md` updated
+- [ ] Progress note added in `docs/progress/` (feature pull requests do not edit `CURRENT_MILESTONE.md`)
 - [ ] Nothing under `private/` is committed or linked from a public file (decision 0017)
