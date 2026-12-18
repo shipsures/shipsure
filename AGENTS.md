@@ -163,7 +163,8 @@ Order: 0 Foundations → 1 Walking skeleton → 2 Pipeline and hosting on AWS �
   git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$T" | base64)" push -u origin <branch>
   GH_TOKEN="$T" gh pr create ...
   ```
-  Never print the token, put it in a remote URL, or write it to a file. Every pull request needs the owner's approval (ruleset `protect-main`). PRs touching tenant separation, sign-in, billing, the deploy pipeline, the gate, IAM or network rules wait for the owner's review (enforced by `CODEOWNERS`). Others may merge when every check passes.
+  Never print the token, put it in a remote URL, or write it to a file. Every pull request needs the owner's approval (ruleset `protect-main`).
+- **Do not stack pull requests.** Base every pull request on `main`. If work depends on an unmerged pull request, wait for it or add to that pull request. Merging one stacked pull request into another makes the owner the last pusher, and `protect-main` then refuses the owner's own approval (2026-12-18, PR #3). PRs touching tenant separation, sign-in, billing, the deploy pipeline, the gate, IAM or network rules wait for the owner's review (enforced by `CODEOWNERS`). Others may merge when every check passes.
 - **Stop and ask** before anything that spends beyond the dev budget, touches production credentials, deletes data or resources, creates an AWS account, changes DNS, buys something, requests a quota, or cannot be undone.
 - When a requirement is unclear or two sources conflict, ask. Do not invent requirements; do not guess.
 - **Never weaken a check to make it pass.** No lowered threshold, skipped test, lint exception or widened IAM policy without owner approval and a decision note.

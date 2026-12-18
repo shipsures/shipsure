@@ -30,6 +30,8 @@
 
 ## Done
 
+- 2026-12-18: PRs #4 (M0.3) and #5 (M0.4) were merged into PR #3's branch because they were stacked; PR #3 now carries M0.2–M0.4. New rule in AGENTS.md §10: no stacked pull requests.
+
 - 2026-12-18: **M0.4 AWS bootstrap performed by the owner and verified** (read-only checks, `shipsure-mgmt-ro`): organisation with all features and SCPs enabled; 5 active accounts (management, log-archive, security, cp-dev, cp-staging); OUs Security/Platform/Workloads; root credentials management and root sessions on; management root has MFA and no access keys; no IAM users; one single-Region Identity Center instance in eu-north-1 with MFA; owner has AdministratorAccess and ReadOnlyAccess in all 5 accounts; SSO CLI profiles `shipsure-<account>-<ro|admin>` work. Deviations: account quota is 5 so `wl-dev` is deferred (decision 0022); safety-net budget is AWS's Zero-Spend Budget, the USD 60 budget moves into code in M0.5.
 
 - 2026-12-18: M0.4 runbook `docs/runbooks/aws-bootstrap.md` opened as a pull request (decision 0021: sign up with the advanced option). AWS CLI 2.44.3 pinned in mise.
@@ -52,7 +54,7 @@
 
 1. Owner checks trademarks and buys `shipsure.se`.
 2. Owner sets the token budget (Q10).
-3. Owner reviews and merges PR #3 (M0.2), then the M0.3 pull request.
+3. Owner approves and merges PR #3 (now M0.2 + M0.3 + M0.4).
 4. M0.5: AWS foundations in OpenTofu in the existing accounts (imports the organisation, OUs and accounts; creates the USD 60 budget in code).
 5. Before M0.6: owner decides on `wl-dev` (decision 0022).
 5. M0.3 threat model v0 can start in parallel.
