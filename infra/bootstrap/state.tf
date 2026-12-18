@@ -1,10 +1,26 @@
 # Remote state for every stack (docs/BRIEF.md §2 Infrastructure code):
 # S3 with versioning, KMS encryption, TLS-only access and native locking.
 
+data "aws_iam_policy_document" "state_key" {
+  #checkov:skip=CKV_AWS_109:Key policy: "*" is the key itself; access is granted to the account root and delegated through IAM
+  #checkov:skip=CKV_AWS_111:Key policy: "*" is the key itself
+  #checkov:skip=CKV_AWS_356:Key policy: "*" is the key itself
+  statement {
+    sid       = "AccountRoot"
+    actions   = ["kms:*"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${var.account_ids.management}:root"]
+    }
+  }
+}
+
 resource "aws_kms_key" "state" {
   description             = "Encrypts OpenTofu state."
   enable_key_rotation     = true
   deletion_window_in_days = 30
+  policy                  = data.aws_iam_policy_document.state_key.json
 }
 
 resource "aws_kms_alias" "state" {
@@ -13,6 +29,9 @@ resource "aws_kms_alias" "state" {
 }
 
 resource "aws_s3_bucket" "state" {
+  #checkov:skip=CKV_AWS_18:Access logs cannot target the SSE-KMS log bucket; state access is recorded by the organisation trail (management events)
+  #checkov:skip=CKV_AWS_144:No cross-Region replication: data stays in eu-north-1 (decision 0014); versioning protects against loss
+  #checkov:skip=CKV2_AWS_62:No consumer for bucket event notifications
   bucket = local.state_bucket_name
 
   lifecycle {

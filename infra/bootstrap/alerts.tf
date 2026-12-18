@@ -2,6 +2,9 @@
 # The SNS subscription needs a one-time confirmation click in the email.
 
 data "aws_iam_policy_document" "alerts_key" {
+  #checkov:skip=CKV_AWS_109:Key policy: "*" is the key itself; EventBridge is scoped by SourceAccount
+  #checkov:skip=CKV_AWS_111:Key policy: "*" is the key itself
+  #checkov:skip=CKV_AWS_356:Key policy: "*" is the key itself
   statement {
     sid       = "AccountRoot"
     actions   = ["kms:*"]

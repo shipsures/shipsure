@@ -1,7 +1,7 @@
 # Current milestone
 
 - Phase: **0 — Foundations** (plan: `docs/phases/phase-0-plan.md`, status: draft, awaiting owner approval)
-- Milestone: **M0.5 — AWS foundations**: applied; re-run `mise run verify-aws` until the 3 WAIT checks pass (by 2026-12-19)
+- Milestone: **M0.7 — CI**: in review (M0.5 applied; re-run `mise run verify-aws` until the 3 WAIT checks pass, by 2026-12-19)
 - Last updated: 2026-12-18
 
 ## Acceptance criteria (M0.1)
@@ -29,6 +29,8 @@
 `docs/plan/00`, `02`, `04`, `19`, `21`.
 
 ## Done
+
+- 2026-12-18: M0.7 pipeline opened as a pull request: `ci`, `bootstrap-apply`, `drift` workflows; Dependabot; zizmor; Checkov fixes (3 in-place infra updates: state key policy, budget brake role, CI plan role) and 25 reasoned skips. Decision 0024. Repository settings: Actions SHA-pinning policy, read-only tokens, fork approval, `aws-bootstrap` environment, Actions secrets.
 
 - 2026-12-18: Owner approved deleting the default VPCs; deleted in eu-north-1 in all five accounts (`docs/runbooks/delete-default-vpcs.md`). Owner keeps the AWS Zero-Spend Budget.
 
@@ -64,7 +66,7 @@
 2. Owner sets the token budget (Q10).
 3. Owner approves and merges PR #3 (now M0.2 + M0.3 + M0.4).
 4. Re-run `mise run verify-aws` on 2026-12-19; if GuardDuty members are still 0, add explicit `aws_guardduty_member` resources.
-7. Next build milestone: M0.7 CI (needs no new owner input), then M0.8.
+7. After the M0.7 merge: `bootstrap-apply` applies the 3 in-place updates (owner approves the environment), then the `protect-main` ruleset gets the required checks; then the demo PR with a failing check (Phase 0 gate).
 5. Before M0.6: owner decides on `wl-dev` (decision 0022).
 5. M0.3 threat model v0 can start in parallel.
 

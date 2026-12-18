@@ -1,0 +1,7 @@
+# GitHub Actions security linting (threat TM-030). Every action must be
+# pinned to a full commit SHA.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin

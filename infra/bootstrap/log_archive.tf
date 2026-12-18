@@ -3,6 +3,9 @@
 # versioned, TLS-only; members cannot change it (protect-security-baseline).
 
 data "aws_iam_policy_document" "log_key" {
+  #checkov:skip=CKV_AWS_109:Key policy: "*" is the key itself; service principals are scoped by SourceArn/SourceAccount and the Config role by PrincipalOrgID
+  #checkov:skip=CKV_AWS_111:Key policy: "*" is the key itself
+  #checkov:skip=CKV_AWS_356:Key policy: "*" is the key itself
   statement {
     sid       = "AccountRoot"
     actions   = ["kms:*"]
@@ -101,6 +104,9 @@ resource "aws_kms_alias" "logs" {
 }
 
 resource "aws_s3_bucket" "logs" {
+  #checkov:skip=CKV_AWS_18:This is the log destination; S3 access logs cannot target an SSE-KMS bucket
+  #checkov:skip=CKV_AWS_144:No cross-Region replication: data stays in eu-north-1 (decision 0014); versioning and the protect-security-baseline SCP guard against loss
+  #checkov:skip=CKV2_AWS_62:No consumer for bucket event notifications
   provider = aws.log_archive
 
   bucket = local.log_bucket_name
@@ -296,6 +302,8 @@ resource "aws_s3_bucket_policy" "logs" {
 }
 
 resource "aws_cloudtrail" "org" {
+  #checkov:skip=CKV2_AWS_10:No CloudWatch Logs copy in Phase 0 (cost, decision 0023); GuardDuty and Security Hub analyse the trail
+  #checkov:skip=CKV_AWS_252:No SNS notification per log file; findings are alerted through alerts.tf
   name                          = local.org_trail_name
   s3_bucket_name                = aws_s3_bucket.logs.id
   is_organization_trail         = true

@@ -36,6 +36,10 @@ Extra checks added:
 - Setup on macOS: `brew install mise && mise run setup`.
 - `apps/api`, `apps/worker`, `apps/web` and `apps/agent-runner` join the workspaces when they get real code (M0.8, Phase 1), so no stub is merged. The library crates exist now with only their boundary documented.
 
+## Note (2026-12-18)
+
+Scanners added in M0.7 are recorded in [0024](0024-ci-pipeline-design.md): osv-scanner and zizmor via mise; Semgrep and Checkov from digest-pinned images in CI.
+
 ## Watch: gitleaks maintenance
 
 As of 2026-12-18 gitleaks' last release is v8.30.1 (2026-03-21); since then the repository shows only automated dependency updates and has about 600 open issues. The brief names gitleaks, so it stays. If it is still quiet when CI is built (M0.7), the owner decides whether to add or switch to another secret scanner, by a new decision note.

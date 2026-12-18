@@ -118,6 +118,7 @@ resource "aws_iam_role" "ci_apply" {
 # broad by necessity; the GitHub environment's required reviewer (the owner)
 # is the control.
 resource "aws_iam_role_policy_attachment" "ci_apply_admin" {
+  #checkov:skip=CKV_AWS_274:Bootstrap manages the organisation, SCPs and IAM; only the protected aws-bootstrap environment (owner review) can assume it (decision 0023)
   role       = aws_iam_role.ci_apply.name
   policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
 }

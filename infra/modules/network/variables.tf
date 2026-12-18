@@ -8,8 +8,12 @@ variable "cidr_block" {
   type        = string
 }
 
-variable "az_count" {
-  description = "Number of availability zones. The ALB needs at least two."
-  type        = number
-  default     = 2
+variable "azs" {
+  description = "Availability zones, pinned explicitly. The ALB needs at least two."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.azs) >= 2
+    error_message = "At least two availability zones are required for the load balancer."
+  }
 }
