@@ -1,0 +1,85 @@
+# Decision notes
+
+One file per decision: `NNNN-short-slug.md`, numbered in order, never renumbered.
+
+## Rules
+
+- A decision note is the **only** way to change the stack, a default in the brief, a threshold, a lint exception, an IAM scope or anything the plan marks Open.
+- Status is one of: `Proposed` (awaiting owner), `Accepted` (owner approved, or fixed by the brief), `Superseded by NNNN`, `Rejected`.
+- Never edit the decision text of an Accepted note. To change it, write a new note that supersedes it, and set the old one's status to `Superseded by NNNN`.
+- When a note changes what the plan says, correct the plan file in `docs/plan/` in the same pull request and add an amendment line there that links back to the note.
+- Code may depend only on `Accepted` notes.
+
+## Template
+
+```markdown
+# NNNN. Title
+
+- Status: Proposed | Accepted | Superseded by NNNN | Rejected
+- Date: YYYY-MM-DD
+- Deciders: owner | brief
+- Plan sections affected: docs/plan/NN-....md
+
+## Context
+What forces the decision. Quote the plan or brief where they disagree.
+
+## Decision
+What we will do, stated plainly.
+
+## Consequences
+What becomes easier, what becomes harder, what must change in the plan, code or docs.
+
+## Alternatives considered
+Each option and why it was not chosen.
+```
+
+## Index
+
+| # | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-platform-stack.md) | Platform stack fixed by the brief | Accepted |
+| [0002](0002-control-plane-in-rust.md) | Control plane in Rust with Actix Web, not TypeScript | Accepted |
+| [0003](0003-infrastructure-code-opentofu.md) | Infrastructure code in OpenTofu, not Pulumi | Accepted |
+| [0004](0004-jobs-on-sqs-with-outbox.md) | Jobs on SQS fed by a transactional outbox, not a Postgres queue | Accepted |
+| [0005](0005-generated-app-stack-menu.md) | Generated-app stack menu and recommendation rubric | Accepted |
+| [0006](0006-platform-sign-in-cognito.md) | Platform sign-in on Amazon Cognito | Accepted |
+| [0007](0007-repository-layout-and-provider-trait.md) | Repository layout and the `Provider` trait | Accepted |
+| [0008](0008-aws-account-structure.md) | AWS multi-account structure | Accepted |
+| [0009](0009-proposed-additions-in-scope.md) | Which proposed additions are in scope | Accepted |
+| [0010](0010-phase-0-scope.md) | Phase 0 scope: brief's engineering list replaces the plan's | Accepted |
+| [0011](0011-owner-answers-phase-0.md) | Owner answers to the Phase 0 questions | Accepted |
+| [0012](0012-swedish-market-first.md) | Swedish market first | Accepted |
+| [0013](0013-development-budget.md) | Development budget of about USD 60 per month: ephemeral environments | Accepted |
+| [0014](0014-region-eu-north-1.md) | Region: eu-north-1 (Stockholm) | Accepted, AgentCore check open |
+| [0015](0015-product-name-shipsure.md) | Product name: Shipsure | Accepted, trademark check open |
+| [0016](0016-public-repository.md) | The platform repository is public | Accepted |
+| [0017](0017-business-documents-private.md) | Business documents stay out of the public repository | Accepted |
+| [0018](0018-org-two-factor-off.md) | Organisation-wide two-factor requirement off for now | Accepted |
+
+## Open owner decisions
+
+This is the live status of every owner decision. Keep it here only. Numbers follow the plan's original open-decisions list; commercial details (prices, warranty, reviewer pay, risks) are kept privately by the owner (decision [0017](0017-business-documents-private.md)).
+
+| # | Decision | Status | Resolution | Needed by |
+| --- | --- | --- | --- | --- |
+| 1 | Product name | Resolved, trademark check open | **Shipsure**, domain `shipsure.se` ([0015](0015-product-name-shipsure.md)) | Before buying the domain |
+| 2 | Launch backend stack | Resolved | Rust with Actix Web ([0005](0005-generated-app-stack-menu.md)) | — |
+| 3 | Control-plane language | Resolved | Rust with Actix Web; Next.js web app ([0002](0002-control-plane-in-rust.md)) | — |
+| 4 | Infrastructure tool | Resolved | OpenTofu ([0003](0003-infrastructure-code-opentofu.md)) | — |
+| 5 | Platform sign-in | Resolved | Amazon Cognito ([0006](0006-platform-sign-in-cognito.md)) | — |
+| 6 | First customer segment | Resolved | Agencies and freelancers in Sweden ([0011](0011-owner-answers-phase-0.md)) | — |
+| 7 | Agent SDK and model provider | Resolved | Claude Agent SDK behind the model proxy ([0001](0001-platform-stack.md)) | — |
+| 8 | First AWS region | Resolved, one check open | `eu-north-1` Stockholm; confirm AgentCore Runtime there ([0014](0014-region-eu-north-1.md)) | Phase 0 (M0.6) |
+| 9 | Repositories for lower tiers | Recommended | A platform-owned GitHub organisation. Whether customer repositories live in `shipsures` or a separate organisation is decided in the Phase 1 plan | Phase 1 |
+| 10 | Review response targets | Open | Owner decision (details kept privately) | Phase 4 |
+| 11 | Prices and allowances | Open (Owner) | Owner decision (details kept privately) | Phase 4 |
+| 12 | Trial | Open | Owner decision (details kept privately) | Phase 4 |
+| 13 | Warranty terms | Open (Owner) | Owner decision (details kept privately) | Draft Phase 4, final Phase 7 |
+| 14 | Reviewer sourcing and pay | Open (Owner) | Owner decision (details kept privately) | Phase 5 |
+| 15 | Licence for the SDK and modules | Open | Owner decision (details kept privately) | Phase 5 |
+| 16 | Azure isolation unit | Open | Environment per customer, re-checked against quotas | Phase 6 |
+| 17 | Development budget and environment model | Resolved | Ephemeral environments within about USD 60 a month ([0013](0013-development-budget.md)) | — |
+| 18 | Swish in generated apps' payments | Open | Ask in Phase 3 ([0012](0012-swedish-market-first.md)) | Phase 3 |
+| 19 | GitHub organisation | Resolved | `shipsures`, public repository `shipsure` ([0011](0011-owner-answers-phase-0.md), [0016](0016-public-repository.md)) | — |
+| 20 | Public or paid-private platform repository | Open | Public for now; revisit | Phase 4 |
+| 21 | Token budget for spikes and the eval suite | Open (deferred by owner) | Set before spike S1 | Phase 0 (M0.6) |

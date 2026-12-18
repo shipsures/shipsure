@@ -1,0 +1,57 @@
+# Current milestone
+
+- Phase: **0 — Foundations** (plan: `docs/phases/phase-0-plan.md`, status: draft, awaiting owner approval)
+- Milestone: **M0.1 — Decisions, documentation and cost estimate**
+- Last updated: 2026-12-18
+
+## Acceptance criteria (M0.1)
+
+- [x] Every difference between brief and plan has an Accepted decision note (0001–0010)
+- [x] Plan rewritten to follow the brief; original kept privately in `private/archive/` (0017)
+- [x] `docs/BRIEF.md`, `AGENTS.md`, `CLAUDE.md`, `docs/phases/phase-0-plan.md` written
+- [x] Owner answers recorded (0011–0014)
+- [x] Product name chosen: Shipsure (0015)
+- [ ] Owner checks trademarks and buys `shipsure.se` (and an English address if wanted)
+- [x] GitHub organisation: `shipsures`, repository `shipsure`
+- [x] Phase 0 plan approved by the owner (2026-12-18)
+- [x] Budget option chosen: ephemeral environments (0013)
+- [ ] Token budget for spikes and eval suite (Q10): **deferred by owner**; needed before spike S1 (M0.6)
+- [x] Phase 0 cost estimate written from the official AWS price lists (`docs/phases/phase-0-cost.md`): about USD 34–53/month + 7–12 one-time for spikes
+- [x] Owner accepted the cost estimate (2026-12-18)
+- [x] Repository made public for branch protection on the free plan (0016)
+
+## Product name
+
+**Shipsure** ([0015](docs/decisions/0015-product-name-shipsure.md)). Domain `shipsure.se`, free at the registry on 2026-12-18; `shipsure.com` is taken. Alternatives for an English address that were free: `getshipsure.com`, `useshipsure.com`, `shipsure.nu`. Owner checks the PRV and EUIPO trademark registers (V.Group uses "ShipSure" for marine software), then buys.
+
+## Plan sections for this milestone
+
+`docs/plan/00`, `02`, `04`, `19`, `21`.
+
+## Done
+
+- 2026-12-18: Documentation structure, decision notes 0001–0010, plan split.
+- 2026-12-18: Cost estimate accepted; repository made public (0016); alert email removed from committed docs (lives in `ALERT_EMAIL`).
+- 2026-12-18: Phase 0 plan approved; GitHub `shipsures/shipsure`; cost estimate drafted.
+- 2026-12-18: Name Shipsure chosen (0015); budget option A accepted (0013).
+- 2026-12-18: Plan rewritten to follow the brief (sections 00, 04, 06, 19, 21 rewritten; 01, 05, 07, 08, 13, 14, 17, 18 amended). Owner answers recorded in 0011; Swedish market 0012; budget 0013 (proposed); region 0014. Name shortlist checked against the `.se` and `.com` registries.
+
+## Next
+
+1. Owner checks trademarks and buys `shipsure.se`.
+2. Owner sets the token budget (Q10).
+3. M0.2 monorepo scaffold: first commit of the docs, ruleset on `main`, then the scaffold through pull requests.
+4. Owner: turn on "Require two-factor authentication" for the `shipsures` organisation.
+5. M0.3 threat model v0 can start in parallel.
+
+## Blocked
+
+- Everything in AWS: waits for the AWS organisation, the cost estimate and plan approval. **Create nothing in AWS until then.**
+- Pushing workflow files: the `gh` token lacks the `workflow` scope; the owner runs `gh auth refresh -s workflow` before CI is added (M0.7).
+
+## Notes for the next session
+
+- The folder is not yet a git repository. M0.2 initialises it.
+- AgentCore Runtime in `eu-north-1`: price list has consumption-based Runtime prices there (strong evidence); confirm with the live API in wl-dev (0014).
+- `scripts/aws-price-lookup.py` refreshes any price from the official AWS Price List.
+- Run `scripts/check-docs.sh` before ending a session.

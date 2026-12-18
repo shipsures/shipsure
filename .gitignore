@@ -1,0 +1,13 @@
+.price-cache/
+# Local-only settings: never commit personal data or account ids (decision 0016)
+.env
+.env.*
+*.auto.tfvars
+*.tfvars
+!*.example.tfvars
+.terraform/
+*.tfstate
+*.tfstate.*
+
+# Business documents and originals (decision 0017)
+private/
