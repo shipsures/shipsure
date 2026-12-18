@@ -56,14 +56,8 @@ data "aws_iam_policy_document" "ci_plan" {
   }
 
   statement {
-    sid       = "StateLock"
-    actions   = ["s3:PutObject", "s3:DeleteObject"]
-    resources = ["${aws_s3_bucket.state.arn}/*.tflock"]
-  }
-
-  statement {
     sid       = "StateKey"
-    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+    actions   = ["kms:Decrypt"]
     resources = [aws_kms_key.state.arn]
   }
 
