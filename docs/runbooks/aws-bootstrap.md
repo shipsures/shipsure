@@ -26,7 +26,7 @@ Placeholders used below: `<ALERT>` is the local part of `ALERT_EMAIL` (before `@
 2. Root user email: `<ALERT>+aws-management@<DOMAIN>`. Account name: `shipsure-management`.
 3. Account type: **Business**, with your details.
 4. Support plan: **Basic** (free).
-5. Free Tier plan: choose **Paid plan**. Creating an organisation in Step 3 upgrades the account to the paid plan anyway, and the Free Tier credits stop applying. The cost estimate does not count on them.
+5. Account plan: choose **Paid**. The Free plan closes the account after 6 months unless upgraded, creating an organisation in Step 3 requires a paid account anyway, and AWS Activate needs a paid account. Both plans show "up to $200 in credits"; AWS's Free Tier terms say accounts that create or join an organisation can no longer use Free Tier credits, so whether these survive Step 3 is unconfirmed. The cost estimate does not count on them.
 6. Wait for the activation email ("usually takes a few minutes but can sometimes take up to 24 hours").
 
 **Done when:** you can sign in as the root user.
