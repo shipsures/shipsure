@@ -86,7 +86,7 @@ Until M0.5 builds the budgets in code, one budget catches surprises. M0.5 import
 5. **Permission sets:**
    - `AdministratorAccess` (AWS managed policy), session duration **1 hour**.
    - `ReadOnlyAccess` (AWS managed policy), session duration **4 hours**.
-6. Note the **AWS access portal URL** (Settings → Identity source). It is not secret, but keep it in `private/aws-accounts.md`, not the repo.
+6. Note the **AWS access portal URL** (Settings → Identity source, or the Dashboard). Newer instances use the form `https://ssoins-<id>.portal.<region>.app.aws`; older ones `https://d-<id>.awsapps.com/start`. It is not secret, but keep it in `private/aws-accounts.md`, not the repo. Bookmark it: this is where you sign in from now on.
 
 **Done when:** you can sign in to the access portal as your Identity Center user with MFA.
 
