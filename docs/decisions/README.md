@@ -61,7 +61,7 @@ Each option and why it was not chosen.
 | [0022](0022-four-member-accounts-for-now.md) | Four member accounts for now; wl-dev deferred | Accepted (temporary) |
 | [0023](0023-aws-foundations-design.md) | AWS foundations design (M0.5) | Accepted (PR #6) |
 | [0024](0024-ci-pipeline-design.md) | CI pipeline design (M0.7) | Accepted |
-| [0025](0025-thin-slice-cheap-environments.md) | Thin slice on cheap temporary environments (M0.8) | **Proposed** |
+| [0025](0025-thin-slice-cheap-environments.md) | Thin slice on cheap temporary environments (M0.8) | Accepted (domain deferred) |
 
 ## Open owner decisions
 

@@ -1,6 +1,6 @@
 # 0025. Thin slice on cheap temporary environments (M0.8)
 
-- Status: **Proposed: owner approves the design and buys the domain**
+- Status: Accepted (owner, 2026-12-18). The domain is **deferred**: code is built now; the full thin slice deploys once a domain exists
 - Date: 2026-12-18
 - Deciders: owner
 - Implements: brief §7 Phase 0 step 8; decisions 0013 (budget), 0023 (foundations)
@@ -39,7 +39,7 @@ M0.8 proves CD to dev and staging with a thin slice on the real stack: the API a
 
 ### Domain and TLS
 
-- The brief requires TLS on every hop, including CloudFront → ALB, so the ALB needs a certificate for a real name. **The owner registers `shipsure.se` in Route 53 in the management account** (USD 32 per year; available on 2026-12-18; domain registration is not covered by AWS credits). Trademark check first (decision 0015).
+- The brief requires TLS on every hop, including CloudFront → ALB, so the ALB needs a certificate for a real name. `shipsure.se` was available in Route 53 on 2026-12-18 (USD 32 per year; not covered by AWS credits). **The owner chose to wait on buying it** (2026-12-18). Until then, M0.8 builds and tests everything that does not need the domain; the runtime layer is applied only after the domain exists. Trademark check first (decision 0015).
 - The management account's zone delegates `dev.shipsure.se` and `staging.shipsure.se` to zones in cp-dev and cp-staging, so each environment manages only its own records.
 
 ### What stays as the brief says

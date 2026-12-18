@@ -30,6 +30,7 @@
 
 ## Done
 
+- 2026-12-18: Decision 0025 accepted (cheap temporary environments, ~USD 0.21/h while running). Owner chose to wait on buying `shipsure.se` (USD 32/year in Route 53, available 2026-12-18).
 - 2026-12-18: **M0.7 CI merged (#10) and proven.**
   - All 8 `ci` jobs pass on main; `bootstrap-plan` runs in CI with read-only roles: no changes.
   - First CI runs failed and were fixed: GitHub's immutable OIDC subject (trust updated, applied with the owner's OK), and the local `AWS_PROFILE` leaking into CI through mise shims (`mise.ci.toml`).
