@@ -13,9 +13,9 @@ One configuration serves both environments; the environment comes from variables
 
 ```bash
 cp ../backend.example.hcl ../backend.staging-base.hcl    # git-ignored; fill in the state bucket and key
-cp base.example.tfvars staging.auto.tfvars               # git-ignored; fill in the account id
+cp base.example.tfvars staging.tfvars                    # git-ignored; fill in the account id
 mise exec -- tofu init -backend-config=../backend.staging-base.hcl
-mise exec -- env AWS_PROFILE=shipsure-cp-staging-admin tofu plan
+mise exec -- env AWS_PROFILE=shipsure-cp-staging-admin tofu plan -var-file=staging.tfvars -var deploy_role_arn=
 ```
 
 The state lives in the management account, so a local run needs access to both accounts. In CI the pipeline uses the `shipsure-ci-deploy-<env>` roles from `infra/bootstrap/ci_deploy.tf` and passes `deploy_role_arn`.

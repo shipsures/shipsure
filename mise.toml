@@ -43,6 +43,13 @@ run = [
 description = "Build the workspace. Starts the local services once they exist (M0.8)"
 run = "cargo build --workspace"
 
+[tasks.verify-deploy-roles]
+description = "Prove the CI deploy roles' limits with the IAM policy simulator (dev and staging; admin SSO profiles)"
+run = [
+  "env AWS_PROFILE=shipsure-cp-dev-admin bash scripts/verify-deploy-roles.sh dev",
+  "env AWS_PROFILE=shipsure-cp-staging-admin bash scripts/verify-deploy-roles.sh staging",
+]
+
 [tasks.test]
 description = "Run all tests"
 run = ["cargo test --workspace --all-targets", "pnpm --filter @shipsure/web test"]

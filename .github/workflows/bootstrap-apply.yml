@@ -7,7 +7,9 @@ on:
     branches: [main]
     paths:
       - "infra/bootstrap/**"
-      - "infra/modules/**"
+      - "infra/modules/account-baseline/**"
+      - "infra/modules/network/**"
+      - "infra/modules/deploy-role/**"
   workflow_dispatch:
 
 permissions: {}
