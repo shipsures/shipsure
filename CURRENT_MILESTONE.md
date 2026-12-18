@@ -1,7 +1,7 @@
 # Current milestone
 
 - Phase: **0 — Foundations** (plan: `docs/phases/phase-0-plan.md`, status: draft, awaiting owner approval)
-- Milestone: **M0.4 — AWS bootstrap runbook** next (M0.2 and M0.3 in review; M0.1 done except the deferred token budget)
+- Milestone: **M0.4 — AWS bootstrap**: runbook written; **waiting for the owner to perform it** (M0.2, M0.3, M0.4 docs in review)
 - Last updated: 2026-12-18
 
 ## Acceptance criteria (M0.1)
@@ -30,6 +30,8 @@
 
 ## Done
 
+- 2026-12-18: M0.4 runbook `docs/runbooks/aws-bootstrap.md` opened as a pull request (decision 0021: sign up with the advanced option). AWS CLI 2.44.3 pinned in mise.
+
 - 2026-12-18: M0.3 threat model v0 opened as a pull request: 44 threats (STRIDE, 12 trust boundaries, 11 assets) each with control, test, phase and status; all 69 brief §5 requirements mapped to phases. Covers every row of plan §18, plan §8 guardrails and the Phase 0 threats table.
 
 - 2026-12-18: M0.2 scaffold opened as a pull request: Cargo workspace (8 library crates, workspace lints), Rust 1.100.1, mise + lockfile, lefthook, pnpm workspace, Prettier, cargo-deny, gitleaks with email rule, cloud-SDK boundary check, README, SECURITY.md, PR template, CODEOWNERS critical paths (0020).
@@ -49,7 +51,8 @@
 1. Owner checks trademarks and buys `shipsure.se`.
 2. Owner sets the token budget (Q10).
 3. Owner reviews and merges PR #3 (M0.2), then the M0.3 pull request.
-4. Next: M0.4 AWS bootstrap runbook; the owner then creates the AWS organisation by hand.
+4. Owner follows `docs/runbooks/aws-bootstrap.md` (about 1–2 hours) and says when done; the agent then runs the Step 10 read-only checks.
+5. Then M0.5: AWS foundations in OpenTofu (imports the accounts and budget from the runbook).
 5. M0.3 threat model v0 can start in parallel.
 
 ## Blocked

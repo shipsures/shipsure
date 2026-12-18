@@ -57,6 +57,7 @@ Each option and why it was not chosen.
 | [0018](0018-org-two-factor-off.md) | Organisation-wide two-factor requirement off for now | Accepted |
 | [0019](0019-agent-github-identity.md) | A separate GitHub identity for the agent's pull requests: the `shipsures-agent` app | Accepted |
 | [0020](0020-toolchain-and-task-runner.md) | Tool pinning (mise), task runner and git hooks (lefthook) | Accepted |
+| [0021](0021-aws-signup-advanced.md) | Create the management account with "Sign up for AWS (advanced)" | Accepted |
 
 ## Open owner decisions
 
