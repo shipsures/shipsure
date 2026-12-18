@@ -48,6 +48,7 @@ run = ["cargo fmt --all", "pnpm exec prettier --write ."]
 description = "Every check that must pass before a pull request is merged"
 run = [
   "cargo fmt --all --check",
+  "tofu fmt -check -recursive infra",
   "cargo clippy --workspace --all-targets -- -D warnings",
   "pnpm exec prettier --check .",
   "python3 -I scripts/check-cloud-sdk.py",
