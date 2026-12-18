@@ -55,6 +55,7 @@ Each option and why it was not chosen.
 | [0016](0016-public-repository.md) | The platform repository is public | Accepted |
 | [0017](0017-business-documents-private.md) | Business documents stay out of the public repository | Accepted |
 | [0018](0018-org-two-factor-off.md) | Organisation-wide two-factor requirement off for now | Accepted |
+| [0019](0019-agent-github-identity.md) | A separate GitHub identity for the agent's pull requests | **Proposed** |
 
 ## Open owner decisions
 
