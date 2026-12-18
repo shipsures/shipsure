@@ -108,6 +108,10 @@ def imds_default(p):
     return aws(p, "ec2", "get-instance-metadata-defaults")["AccountLevel"].get("HttpTokens") == "required"
 
 
+def no_default_vpc(p):
+    return not aws(p, "ec2", "describe-vpcs", "--filters", "Name=isDefault,Values=true")["Vpcs"]
+
+
 def config_recording(p):
     st = aws(p, "configservice", "describe-configuration-recorder-status")["ConfigurationRecordersStatus"]
     return bool(st) and st[0]["recording"] and st[0].get("lastStatus") in ("SUCCESS", "PENDING")
@@ -180,6 +184,7 @@ check("S3 account-level Block Public Access in every account", per_account("s3",
 check("EBS encryption by default in every account", per_account("ebs", ebs_default))
 check("IMDSv2 required by default in every account", per_account("imds", imds_default))
 check("AWS Config recording in every account", per_account("config", config_recording))
+check("No default VPC in eu-north-1 in any account", per_account("vpc", no_default_vpc))
 check("GuardDuty organisation-wide", guardduty)
 check("Security Hub organisation-wide with FSBP and CIS v3.0", securityhub)
 check("IAM Access Analyzer organisation analyzer", access_analyzer)
