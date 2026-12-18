@@ -1,0 +1,22 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "StopNewSpendAfterBudget",
+      "Effect": "Deny",
+      "Action": [
+        "ec2:CreateNatGateway",
+        "ec2:CreateVpcEndpoint",
+        "ec2:RunInstances",
+        "ecs:CreateService",
+        "ecs:RunTask",
+        "ecs:UpdateService",
+        "elasticloadbalancing:CreateLoadBalancer",
+        "rds:CreateDBCluster",
+        "rds:CreateDBInstance",
+        "rds:RestoreDBInstanceFromDBSnapshot"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

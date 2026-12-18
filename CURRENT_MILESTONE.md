@@ -1,7 +1,7 @@
 # Current milestone
 
 - Phase: **0 — Foundations** (plan: `docs/phases/phase-0-plan.md`, status: draft, awaiting owner approval)
-- Milestone: **M0.5 — AWS foundations in OpenTofu** next (M0.4 done and verified; M0.2, M0.3, M0.4 docs in review)
+- Milestone: **M0.5 — AWS foundations in OpenTofu**: code in review; first apply waits for the owner
 - Last updated: 2026-12-18
 
 ## Acceptance criteria (M0.1)
@@ -29,6 +29,8 @@
 `docs/plan/00`, `02`, `04`, `19`, `21`.
 
 ## Done
+
+- 2026-12-18: M0.5 code written (`infra/bootstrap`, modules `account-baseline` and `network`); `tofu validate` passes; read-only plan: 5 imports, 160 to add, 4 in-place changes, 0 destroy. Decision 0023 proposed. **Waiting for the owner to approve the first apply.**
 
 - 2026-12-18: PRs #4 (M0.3) and #5 (M0.4) were merged into PR #3's branch because they were stacked; PR #3 now carries M0.2–M0.4. New rule in AGENTS.md §10: no stacked pull requests.
 

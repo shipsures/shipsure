@@ -20,7 +20,7 @@ for f in required:
         fail.append(f"missing required file: {f}")
 
 link = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
-skip_dirs = {"node_modules", "target", ".git", "private"}
+skip_dirs = {"node_modules", "target", ".git", "private", ".terraform"}
 for md in root.rglob("*.md"):
     if skip_dirs & set(md.parts):
         continue
