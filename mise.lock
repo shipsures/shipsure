@@ -2,6 +2,39 @@
 
 lockfile_version = 5
 
+[[tools.aws-cli]]
+version = "2.44.3"
+backend = "aqua:aws/aws-cli"
+specifiers = ["2.44.3"]
+
+[tools.aws-cli."platforms.linux-arm64"]
+checksum = "sha256:a29a0ffb6e22ca5cc9c9e7cdd8ae101fb8414f1ad616fd14ea9f5c9dfe02443c"
+url = "https://awscli.amazonaws.com/awscli-exe-linux-aarch64-2.44.3.zip"
+
+[tools.aws-cli."platforms.linux-arm64-musl"]
+checksum = "sha256:a29a0ffb6e22ca5cc9c9e7cdd8ae101fb8414f1ad616fd14ea9f5c9dfe02443c"
+url = "https://awscli.amazonaws.com/awscli-exe-linux-aarch64-2.44.3.zip"
+
+[tools.aws-cli."platforms.linux-x64"]
+checksum = "sha256:e01caa764c28810d6384793e39c25a93fa98a6bb7c4acde01d835776b297aa55"
+url = "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.44.3.zip"
+
+[tools.aws-cli."platforms.linux-x64-musl"]
+checksum = "sha256:e01caa764c28810d6384793e39c25a93fa98a6bb7c4acde01d835776b297aa55"
+url = "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.44.3.zip"
+
+[tools.aws-cli."platforms.macos-arm64"]
+checksum = "blake3:bd1bd814a1d59e3715c3cda583a083bbd6743f2704525073d462a8d6c2806519"
+url = "https://awscli.amazonaws.com/AWSCLIV2-2.44.3.pkg"
+
+[tools.aws-cli."platforms.macos-x64"]
+checksum = "sha256:c7ca3948c42874f2e9b53c5169b9762a2d1015e438fc1e70ff84756fda604512"
+url = "https://awscli.amazonaws.com/AWSCLIV2-2.44.3.pkg"
+
+[tools.aws-cli."platforms.windows-x64"]
+checksum = "sha256:9711108543b4e77038b41c5e3e1300033d13b07873511e147d25183c28df2c42"
+url = "https://awscli.amazonaws.com/AWSCLIV2-2.44.3.msi"
+
 [[tools.cargo-audit]]
 version = "0.23.0"
 backend = "aqua:rustsec/rustsec/cargo-audit"

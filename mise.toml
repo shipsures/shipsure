@@ -6,10 +6,18 @@
 lockfile = true
 experimental = false
 
+[env]
+# Inside this project, AWS commands default to Shipsure's read-only management
+# profile (SSO, short-lived), never to other profiles on the machine.
+# Writes always name an explicit admin profile or run from the pipeline.
+AWS_PROFILE = "shipsure-mgmt-ro"
+AWS_REGION = "eu-north-1"
+
 [tools]
 node = "26.15.1"          # current LTS "Lithium"
 pnpm = "12.30.1"
 opentofu = "1.13.12"
+aws-cli = "2.44.3"         # SSO sign-in only; never access keys (AGENTS.md §7)
 lefthook = "2.3.3"
 gitleaks = "8.30.1"       # maintenance watched: see decision 0020
 cargo-deny = "0.22.3"
