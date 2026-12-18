@@ -16,6 +16,6 @@ AWS now offers two sign-up paths (AWS Account Management guide, "Compare sign-up
 
 Use **Sign up for AWS (advanced)**. The brief requires our own SCPs managed as code (§5, §7 Phase 0 step 5), IAM Access Analyzer (§5 Detection), and removable member accounts (plan §13: handoff of dedicated accounts by removing them from the organisation).
 
-Creating the organisation upgrades the account to the paid plan; Free Tier credits stop applying. The accepted cost estimate does not rely on them.
+Choose the **Paid** account plan at sign-up: the Free plan closes after 6 months unless upgraded, and creating the organisation requires a paid account anyway. Both plans advertise up to USD 200 in credits; whether they survive creating an organisation is unconfirmed, so the accepted cost estimate does not rely on them.
 
 The steps are in `docs/runbooks/aws-bootstrap.md`.
