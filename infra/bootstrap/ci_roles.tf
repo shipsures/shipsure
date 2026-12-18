@@ -2,7 +2,7 @@
 # TM-031): no stored keys. Plans run read-only from pull requests and from
 # main (drift detection); applies run only from the protected GitHub
 # environment "aws-bootstrap", which needs the owner's approval.
-# Environment deploy roles for dev and staging arrive with M0.8.
+# Environment deploy roles for dev and staging: ci_deploy.tf.
 
 locals {
   github_oidc_host = "token.actions.githubusercontent.com"

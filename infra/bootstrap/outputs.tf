@@ -30,3 +30,8 @@ output "network" {
   }
   sensitive = true
 }
+
+output "ci_deploy_role_arns" {
+  description = "CI deploy roles in the management account, by environment (GitHub secret AWS_CI_DEPLOY_ROLE_ARN in each GitHub environment)."
+  value       = { for env, role in aws_iam_role.ci_deploy : env => role.arn }
+}
