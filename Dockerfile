@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1
-# Images for the Rust services. One build stage compiles the workspace once;
-# each service gets its own minimal runtime image:
+# Images for the platform services. One build stage compiles the Rust
+# workspace once; each service gets its own minimal runtime image:
 #   docker build --target api -t shipsure-api .
 #   docker build --target worker -t shipsure-worker .
+#   docker build --target web -t shipsure-web .
 # The binaries are fully static (musl), so the runtime image is distroless
 # "static": no C library, no shell, no package manager; non-root user 65532.
 # A glibc-based runtime carried unfixed high CVEs in glibc and libgcc
@@ -21,7 +22,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && rustup target add "$(uname -m)-unknown-linux-musl" \
     && cargo install cargo-auditable --version 0.7.8 --locked
-COPY . .
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY apps/api apps/api
+COPY apps/worker apps/worker
+COPY crates crates
 RUN target="$(uname -m)-unknown-linux-musl" \
     && cargo auditable build --release --locked --target "$target" --bin shipsure-api --bin shipsure-worker \
     && mkdir -p /out \
@@ -40,3 +44,38 @@ USER 65532:65532
 EXPOSE 8081
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/local/bin/shipsure-worker", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/shipsure-worker"]
+
+# --- web (Next.js standalone server) ---------------------------------------
+# Alpine (musl): Debian- and Wolfi-based Node images carried unfixed high CVEs
+# in glibc and libgcc (2026-12-18). The runtime removes npm and uninstalls,
+# through the package manager, BusyBox (the shell), the base layout and the
+# package manager itself, so the package records match what is left (musl,
+# libstdc++, libgcc, libatomic) and the scan sees exactly that. Node carries
+# its own CA store, so HTTPS works without the system bundle.
+FROM docker.io/library/node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS web-build
+WORKDIR /src
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN npm install --global --no-fund --no-audit pnpm@12.30.1
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/web/package.json apps/web/package.json
+RUN pnpm install --frozen-lockfile --filter @shipsure/web...
+COPY apps/web apps/web
+RUN pnpm --filter @shipsure/web build \
+    && cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/static
+
+FROM docker.io/library/node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS web
+RUN apk upgrade --no-cache \
+    && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+       /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-* \
+    && apk del --no-cache alpine-baselayout busybox busybox-binsh ssl_client \
+       apk-tools libapk scanelf musl-utils
+WORKDIR /app
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    HOSTNAME=0.0.0.0 \
+    PORT=3000
+COPY --from=web-build --chown=0:0 /src/apps/web/.next/standalone /app
+USER 65532:65532
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/local/bin/node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+ENTRYPOINT ["/usr/local/bin/node", "apps/web/server.js"]

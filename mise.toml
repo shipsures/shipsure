@@ -45,7 +45,7 @@ run = "cargo build --workspace"
 
 [tasks.test]
 description = "Run all tests"
-run = "cargo test --workspace --all-targets"
+run = ["cargo test --workspace --all-targets", "pnpm --filter @shipsure/web test"]
 
 [tasks.fmt]
 description = "Format Rust and JSON/YAML/TS files"
@@ -66,6 +66,8 @@ run = [
   "tofu fmt -check -recursive infra",
   "cargo clippy --workspace --all-targets -- -D warnings",
   "pnpm exec prettier --check .",
+  "pnpm --filter @shipsure/web lint",
+  "pnpm --filter @shipsure/web typecheck",
   "python3 -I scripts/check-cloud-sdk.py",
   "./scripts/check-docs.sh",
   "cargo deny check",

@@ -18,3 +18,8 @@ node_modules/
 backend.hcl
 *_override.tf
 *.tfplan
+
+# Next.js build output
+.next/
+next-env.d.ts
+*.tsbuildinfo
