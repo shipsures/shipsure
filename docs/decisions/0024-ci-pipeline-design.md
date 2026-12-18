@@ -23,7 +23,7 @@
 - Dependabot opens weekly grouped updates for Cargo, npm and GitHub Actions with a **7-day cooldown**. OpenTofu providers and the two image digests are bumped by hand.
 
 **Secrets and the public repository** (decision 0016)
-- AWS access only through OIDC roles from `infra/bootstrap` (TM-031). No AWS keys exist anywhere.
+- AWS access only through OIDC roles from `infra/bootstrap` (TM-031). No AWS keys exist anywhere. The roles trust GitHub's **immutable subject** for this repository (`repo:shipsures@<owner-id>/shipsure@<repo-id>:…`), so a deleted and re-created repository with the same name cannot assume them. The first CI run failed until the trust used this format.
 - Account ids, the alert email and role ARNs are not secret, but they must not appear in public logs. They are stored as **GitHub Actions secrets**, so GitHub masks them, and each job also masks every account id and email it reads. This does not conflict with "secrets only in Secrets Manager", which is about credentials; no credential is stored in GitHub.
 - Plans are published only as a summary of resource addresses and actions (`scripts/plan-summary.py`), never values.
 - Jobs that touch AWS run only for same-repository pull requests (not forks, not Dependabot) and from main. The apply role is reachable only from the `aws-bootstrap` environment, limited to protected branches, with the owner as required reviewer.
