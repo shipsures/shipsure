@@ -1,9 +1,9 @@
-//! Validation of Cognito access tokens (docs/BRIEF.md §5 Authentication):
-//! signature (RS256, key from the user pool's JWKS), issuer, expiry, token
-//! use (`access`) and audience (`client_id` claim; Cognito access tokens carry
-//! the app client id there instead of `aud`). Tokens never reach browser
-//! JavaScript: the web server holds them and calls the API on the user's
-//! behalf.
+//! Validation of Cognito tokens (docs/BRIEF.md §5 Authentication): signature
+//! (RS256, key from the user pool's JWKS), issuer, expiry, token use and
+//! audience. Access tokens carry the app client id in `client_id` (Cognito
+//! puts no `aud` in them); ID tokens carry it in `aud` and must also carry
+//! the sign-in's nonce. Tokens never reach browser JavaScript: the browser
+//! holds only a session cookie (decision 0027).
 
 use std::{
     collections::HashMap,
@@ -54,6 +54,13 @@ struct Claims {
     sub: String,
     token_use: String,
     client_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct IdClaims {
+    sub: String,
+    token_use: String,
+    nonce: String,
 }
 
 enum KeySource {
@@ -171,33 +178,40 @@ impl TokenValidator {
         }
     }
 
-    /// Validate an access token.
-    ///
-    /// # Errors
-    /// An [`AuthError`] describing the first failed check.
-    pub async fn validate(&self, token: &str) -> Result<Caller, AuthError> {
+    /// The verification key for `token`'s key id, refreshing the JWKS once
+    /// if the id is unknown. Only RS256 is accepted.
+    async fn key_for(&self, token: &str) -> Result<DecodingKey, AuthError> {
         let header = decode_header(token).map_err(|_| AuthError::Malformed)?;
         if header.alg != Algorithm::RS256 {
             return Err(AuthError::Malformed);
         }
         let kid = header.kid.ok_or(AuthError::Malformed)?;
-        let key = match self.key(&kid) {
-            Some(k) => k,
-            None => {
-                self.refresh().await;
-                self.key(&kid).ok_or(AuthError::UnknownKey)?
-            }
-        };
+        if let Some(k) = self.key(&kid) {
+            return Ok(k);
+        }
+        self.refresh().await;
+        self.key(&kid).ok_or(AuthError::UnknownKey)
+    }
 
+    fn base_validation(&self) -> Validation {
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_issuer(&[&self.issuer]);
         validation.set_required_spec_claims(&["exp", "iss", "sub"]);
         validation.validate_exp = true;
         validation.validate_nbf = true;
-        // Cognito access tokens have no `aud`; the audience is `client_id`.
         validation.validate_aud = false;
         validation.leeway = LEEWAY_SECS;
+        validation
+    }
 
+    /// Validate an access token.
+    ///
+    /// # Errors
+    /// An [`AuthError`] describing the first failed check.
+    pub async fn validate(&self, token: &str) -> Result<Caller, AuthError> {
+        let key = self.key_for(token).await?;
+        // Cognito access tokens have no `aud`; the audience is `client_id`.
+        let validation = self.base_validation();
         let data = decode::<Claims>(token, &key, &validation).map_err(|_| AuthError::Invalid)?;
         if data.claims.token_use != "access" || data.claims.client_id != self.client_id {
             return Err(AuthError::WrongAudience);
@@ -206,4 +220,33 @@ impl TokenValidator {
             subject: data.claims.sub,
         })
     }
+
+    /// Validate an ID token from a sign-in: as for access tokens, plus
+    /// `aud` must be this app client, `token_use` must be `id`, and `nonce`
+    /// must equal the nonce sent when the sign-in started.
+    ///
+    /// # Errors
+    /// An [`AuthError`] describing the first failed check.
+    pub async fn validate_id_token(&self, token: &str, nonce: &str) -> Result<Caller, AuthError> {
+        let key = self.key_for(token).await?;
+        let mut validation = self.base_validation();
+        validation.set_audience(&[&self.client_id]);
+        validation.set_required_spec_claims(&["exp", "iss", "sub", "aud"]);
+        validation.validate_aud = true;
+        let data = decode::<IdClaims>(token, &key, &validation).map_err(|_| AuthError::Invalid)?;
+        if data.claims.token_use != "id" {
+            return Err(AuthError::WrongAudience);
+        }
+        if !constant_time_eq(data.claims.nonce.as_bytes(), nonce.as_bytes()) {
+            return Err(AuthError::Invalid);
+        }
+        Ok(Caller {
+            subject: data.claims.sub,
+        })
+    }
+}
+
+/// Compare secrets without leaking where they differ through timing.
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    aws_lc_rs::constant_time::verify_slices_are_equal(a, b).is_ok()
 }

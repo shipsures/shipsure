@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO sessions (id_hash, subject, expires_at)\n         VALUES ($1, $2, now() + make_interval(secs => $3::float8))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "09e739d5744d3c97914dc82efbe9daf6e82c47bedb13171e20f3c315a49d1ecf"
+}

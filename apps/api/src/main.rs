@@ -7,7 +7,11 @@ use std::{env, time::Duration};
 use actix_web::HttpServer;
 use std::sync::Arc;
 
-use shipsure_api::{AppState, app, auth::TokenValidator};
+use shipsure_api::{
+    AppState, app,
+    auth::TokenValidator,
+    oidc::{OidcClient, OidcConfig},
+};
 use shipsure_db::{PoolConfig, lazy_pool};
 
 #[derive(Debug, thiserror::Error)]
@@ -61,7 +65,16 @@ async fn main() -> Result<(), StartupError> {
         &var("COGNITO_ISSUER")?,
         &var("COGNITO_CLIENT_ID")?,
     )?);
-    let state = AppState { db, auth };
+    let oidc = Arc::new(OidcClient::new(OidcConfig {
+        domain: var("COGNITO_DOMAIN")?
+            .parse()
+            .map_err(|_| StartupError::Invalid("COGNITO_DOMAIN"))?,
+        client_id: var("COGNITO_CLIENT_ID")?,
+        // Injected by ECS from Secrets Manager; never logged.
+        client_secret: env::var("COGNITO_CLIENT_SECRET").ok(),
+        public_origin: var("PUBLIC_ORIGIN")?.trim_end_matches('/').to_owned(),
+    })?);
+    let state = AppState { db, auth, oidc };
 
     tracing::info!(%bind, "starting");
     HttpServer::new(move || app(state.clone()))

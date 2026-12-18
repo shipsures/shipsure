@@ -9,6 +9,7 @@ pub use sqlx;
 pub use sqlx::PgPool;
 
 pub mod outbox;
+pub mod sessions;
 
 #[cfg(feature = "testing")]
 pub mod testing;

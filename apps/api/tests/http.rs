@@ -21,9 +21,13 @@ fn no_keys() -> Arc<TokenValidator> {
     ))
 }
 
+#[cfg(test)]
+mod common;
+
 fn unreachable_db() -> Result<AppState, shipsure_db::DbError> {
     Ok(AppState {
         auth: no_keys(),
+        oidc: common::oidc("https://auth.platform.test"),
         db: lazy_pool(&PoolConfig {
             url: "postgres://nobody:nothing@127.0.0.1:1/none".to_owned(),
             max_connections: 1,
@@ -66,6 +70,7 @@ async fn readyz_is_ready_when_the_database_answers() {
     let pg = TestDatabase::start().expect("postgres");
     let state = AppState {
         auth: no_keys(),
+        oidc: common::oidc("https://auth.platform.test"),
         db: lazy_pool(&PoolConfig {
             url: pg.url.clone(),
             max_connections: 2,
@@ -123,7 +128,15 @@ fn every_route_declares_a_permission_and_public_routes_are_few() {
         .collect();
     assert_eq!(
         public,
-        BTreeSet::from(["/healthz", "/readyz", "/v1/openapi.json"])
+        BTreeSet::from([
+            "/healthz",
+            "/readyz",
+            "/v1/openapi.json",
+            // Sign-in must work before there is a session (decision 0027).
+            "/v1/auth/login",
+            "/v1/auth/callback",
+            "/v1/auth/logout",
+        ])
     );
 }
 

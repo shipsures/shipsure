@@ -20,23 +20,35 @@ pub struct Problem {
 /// Errors an API handler can return.
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
+    /// The request is malformed, or a sign-in callback is unknown or expired.
+    #[error("bad request")]
+    BadRequest,
     /// The caller is not authenticated, or not allowed (deny by default).
     #[error("unauthorized")]
     Unauthorized,
+    /// A cookie-authenticated change came from another origin (CSRF).
+    #[error("forbidden")]
+    Forbidden,
     /// No route matches.
     #[error("not found")]
     NotFound,
     /// A dependency (for example the database) is not available.
     #[error("service unavailable")]
     Unavailable,
+    /// The identity provider failed or answered with something invalid.
+    #[error("bad gateway")]
+    BadGateway,
 }
 
 impl ApiError {
     const fn title(&self) -> &'static str {
         match self {
+            Self::BadRequest => "Bad Request",
             Self::Unauthorized => "Unauthorized",
+            Self::Forbidden => "Forbidden",
             Self::NotFound => "Not Found",
             Self::Unavailable => "Service Unavailable",
+            Self::BadGateway => "Bad Gateway",
         }
     }
 }
@@ -44,9 +56,12 @@ impl ApiError {
 impl ResponseError for ApiError {
     fn status_code(&self) -> StatusCode {
         match self {
+            Self::BadRequest => StatusCode::BAD_REQUEST,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Forbidden => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Self::BadGateway => StatusCode::BAD_GATEWAY,
         }
     }
 

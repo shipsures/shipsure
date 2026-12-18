@@ -27,7 +27,7 @@ Change one only through a decision note the owner approves.
 | Database | RDS for PostgreSQL: Multi-AZ in production, encrypted, TLS required, automated backups with point-in-time recovery, deletion protection |
 | Object storage | S3 with Block Public Access, KMS encryption, versioning and lifecycle rules |
 | Jobs | SQS with dead-letter queues, fed by a transactional outbox table. EventBridge Scheduler for timed work |
-| Sign-in | Amazon Cognito, OIDC authorization code flow with PKCE. Sessions are held server-side by the web app |
+| Sign-in | Amazon Cognito, OIDC authorization code flow with PKCE. Sessions are held server-side by the API; the web app holds no tokens (Amended 2026-12-18, [0027](../decisions/0027-sessions-held-by-the-api.md)) |
 | Secrets and keys | Secrets Manager and KMS customer managed keys |
 | Infrastructure code | OpenTofu modules. State in S3 with locking and encryption, one state per environment and one per customer app |
 | CI/CD | GitHub Actions. AWS access only through OIDC roles |

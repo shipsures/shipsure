@@ -31,6 +31,8 @@
 ## Done
 
 - 2026-12-18: M0.8 step 4: container images (root `Dockerfile`, targets `api` and `worker`). Static musl binaries built with cargo-auditable on distroless `static` (non-root 65532, no shell, read-only root filesystem works); 26 MB and 39 MB. A glibc base carried 10 unfixed high CVEs, so it was dropped rather than ignored. `<binary> healthcheck` probes `/healthz` for the container health check. CI job `images` (arm64): build, SBOM (syft), scan (grype, fails on high). Checkov scans the Dockerfile (50 pass). Dependabot updates base images. CI also retries the RustSec database fetch (#17).
+- 2026-12-18: M0.8 step 2 (API side): browser sign-in held by the API (decision 0027, owner's choice). `/v1/auth/login`, `/callback`, `/logout`; Cognito code flow with PKCE, single-use state, nonce-checked ID token; `__Host-` session cookie, hash-only session storage, no tokens stored, 1 h idle / 12 h absolute; CSRF origin check for cookie requests; no open redirects. 9 end-to-end tests against PostgreSQL and a PKCE-enforcing stand-in token endpoint; mutation check: removing the CSRF or nonce check fails the tests. Next: the Next.js web app on top of it.
+- 2026-12-18: Disk filled up twice during builds (228 GB disk, ~13 GB free after `cargo clean` and Docker prune). If builds fail with "No space left on device": `cargo clean`, `docker image prune -f`, `docker volume prune -af`.
 
 - 2026-12-18: M0.8 steps 1 and 3 in code: API with Cognito token validation (#14, merged); worker with outbox relay, idempotent SQS consumer, SQS on ElasticMQ in tests, compile-time-checked SQL with a committed query cache (`mise run sqlx-prepare`).
 

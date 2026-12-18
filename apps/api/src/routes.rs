@@ -15,7 +15,7 @@ use actix_web::{
 };
 use shipsure_domain::Permission;
 
-use crate::{health, me, openapi, problem::ApiError};
+use crate::{health, me, openapi, problem::ApiError, signin};
 
 /// Marker inserted into a request's extensions once its caller is
 /// authenticated. Only the authentication layer may insert it.
@@ -54,6 +54,26 @@ pub fn table() -> Vec<RouteSpec> {
             path: "/v1/openapi.json",
             permission: Permission::Public,
             register: |r| r.route(web::get().to(openapi::document)),
+        },
+        RouteSpec {
+            method: Method::GET,
+            path: "/v1/auth/login",
+            permission: Permission::Public,
+            register: |r| r.route(web::get().to(signin::login)),
+        },
+        RouteSpec {
+            method: Method::GET,
+            path: "/v1/auth/callback",
+            permission: Permission::Public,
+            register: |r| r.route(web::get().to(signin::callback)),
+        },
+        RouteSpec {
+            // Public so a stale cookie can still sign out; the handler
+            // requires a same-origin request.
+            method: Method::POST,
+            path: "/v1/auth/logout",
+            permission: Permission::Public,
+            register: |r| r.route(web::post().to(signin::logout)),
         },
         RouteSpec {
             method: Method::GET,

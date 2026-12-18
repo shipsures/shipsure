@@ -8,7 +8,7 @@ use utoipa::{
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
 };
 
-use crate::{health, me, problem};
+use crate::{health, me, problem, signin};
 
 /// Declares the bearer access-token scheme used by authenticated routes.
 struct BearerAuth;
@@ -32,11 +32,12 @@ impl Modify for BearerAuth {
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Shipsure API", description = "Control-plane API. Routes under /v1."),
-    paths(health::healthz, health::readyz, me::me),
+    paths(health::healthz, health::readyz, signin::login, signin::callback, signin::logout, me::me),
     components(schemas(health::Status, me::Me, problem::Problem)),
     modifiers(&BearerAuth),
     tags(
         (name = "health", description = "Liveness and readiness"),
+        (name = "sign-in", description = "Browser sign-in with a session cookie"),
         (name = "identity", description = "The authenticated caller"),
     ),
 )]

@@ -3,5 +3,6 @@
 #![forbid(unsafe_code)]
 
 pub mod permission;
+pub mod session;
 
 pub use permission::Permission;
