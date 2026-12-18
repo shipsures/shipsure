@@ -1,0 +1,19 @@
+# Secret and personal-data scanning (docs/BRIEF.md §5, decision 0016).
+title = "shipsure"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "personal-email-address"
+description = "Email address in a public repository (decision 0016: no personal data in the repo)"
+regex = '''[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'''
+keywords = ["@"]
+
+  [[rules.allowlists]]
+  description = "Placeholder, bot and no-reply addresses"
+  regexes = [
+    '''@example\.(com|org|net)$''',
+    '''@users\.noreply\.github\.com$''',
+    '''^noreply@anthropic\.com$''',
+  ]

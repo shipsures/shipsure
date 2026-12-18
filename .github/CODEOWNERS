@@ -1,5 +1,32 @@
-# Every change needs the owner's review (ruleset protect-main, decision 0019).
-# M0.2 adds explicit entries for the critical areas named in docs/BRIEF.md §9:
-# tenant separation, sign-in, billing, the deploy pipeline, the safety gate,
-# IAM and network rules.
+# The owner reviews every change (ruleset protect-main, decision 0019).
 * @SvenSjoqvist
+
+# Critical areas (docs/BRIEF.md §9): always the owner, even after other
+# reviewers join. Keep this list in step with the pull request template.
+
+# Tenant separation: schema, migrations, row-level security
+/crates/db/                      @SvenSjoqvist
+# Sign-in and sessions
+/apps/web/src/auth/              @SvenSjoqvist
+/apps/api/src/auth/              @SvenSjoqvist
+# Billing
+/apps/api/src/billing/           @SvenSjoqvist
+# Deploy pipeline and CI
+/apps/worker/                    @SvenSjoqvist
+/.github/                        @SvenSjoqvist
+# Safety gate and sign-off
+/crates/gate/                    @SvenSjoqvist
+/crates/audit/                   @SvenSjoqvist
+# IAM, network and all infrastructure
+/infra/                          @SvenSjoqvist
+/crates/providers/               @SvenSjoqvist
+# Supply-chain policy and tool pins
+/deny.toml                       @SvenSjoqvist
+/.gitleaks.toml                  @SvenSjoqvist
+/mise.toml                       @SvenSjoqvist
+/mise.lock                       @SvenSjoqvist
+/rust-toolchain.toml             @SvenSjoqvist
+# Rules for agents and decisions
+/AGENTS.md                       @SvenSjoqvist
+/docs/decisions/                 @SvenSjoqvist
+/docs/BRIEF.md                   @SvenSjoqvist

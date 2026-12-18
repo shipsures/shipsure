@@ -11,3 +11,5 @@
 
 # Business documents and originals (decision 0017)
 private/
+/target/
+node_modules/

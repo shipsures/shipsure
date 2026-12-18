@@ -1,7 +1,7 @@
 # Current milestone
 
 - Phase: **0 — Foundations** (plan: `docs/phases/phase-0-plan.md`, status: draft, awaiting owner approval)
-- Milestone: **M0.2 — Monorepo scaffold** (M0.1 done except the deferred token budget)
+- Milestone: **M0.2 — Monorepo scaffold** (pull request open; M0.1 done except the deferred token budget)
 - Last updated: 2026-12-18
 
 ## Acceptance criteria (M0.1)
@@ -30,6 +30,8 @@
 
 ## Done
 
+- 2026-12-18: M0.2 scaffold opened as a pull request: Cargo workspace (8 library crates, workspace lints), Rust 1.100.1, mise + lockfile, lefthook, pnpm workspace, Prettier, cargo-deny, gitleaks with email rule, cloud-SDK boundary check, README, SECURITY.md, PR template, CODEOWNERS critical paths (0020).
+
 - 2026-12-18: GitHub App `shipsures-agent` created and installed on `shipsure` only; key in the macOS Keychain; `protect-main` now requires 1 approval and code-owner review (0019). `.github/CODEOWNERS` added.
 
 - 2026-12-18: First commit pushed to `shipsures/shipsure` (docs only; business sections kept in git-ignored `private/`, 0017). Ruleset `protect-main` active; a direct push to main was tested and refused. Two-factor org requirement kept off by the owner (0018).
@@ -44,7 +46,8 @@
 
 1. Owner checks trademarks and buys `shipsure.se`.
 2. Owner sets the token budget (Q10).
-3. M0.2 scaffold through pull requests: Cargo and pnpm workspaces, toolchain pins, linters, pre-commit hooks, CODEOWNERS, PR template, task runner, README, SECURITY.md.
+3. Owner reviews and merges the M0.2 pull request (after PR #2).
+4. Next: M0.3 threat model v0, and M0.4 AWS bootstrap runbook once the owner is ready to create the AWS organisation.
 5. M0.3 threat model v0 can start in parallel.
 
 ## Blocked
@@ -54,6 +57,9 @@
 - Pull requests are opened as `shipsures-agent[bot]` (see AGENTS.md §10); `protect-main` requires the owner's approval and code-owner review.
 
 ## Notes for the next session
+
+- gitleaks maintenance is on watch (0020); revisit when building CI (M0.7).
+- M0.2 acceptance "a fresh clone sets up with one command" was run on this machine only; CI (M0.7) proves it on a clean runner.
 
 - The folder is not yet a git repository. M0.2 initialises it.
 - AgentCore Runtime in `eu-north-1`: price list has consumption-based Runtime prices there (strong evidence); confirm with the live API in wl-dev (0014).

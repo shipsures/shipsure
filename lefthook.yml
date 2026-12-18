@@ -1,0 +1,18 @@
+# Git hooks (decision 0020). Installed by `mise run setup`.
+pre-commit:
+  parallel: true
+  commands:
+    gitleaks:
+      run: gitleaks git --pre-commit --staged --redact --no-banner
+    rustfmt:
+      glob: "*.rs"
+      run: cargo fmt --all --check
+    prettier:
+      glob: "*.{json,yaml,yml,ts,tsx,js,mjs,cjs,css}"
+      run: pnpm exec prettier --check {staged_files}
+    docs:
+      glob: "*.md"
+      run: ./scripts/check-docs.sh
+    cloud-sdk:
+      glob: "{Cargo.toml,**/Cargo.toml}"
+      run: python3 -I scripts/check-cloud-sdk.py

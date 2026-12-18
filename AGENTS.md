@@ -5,7 +5,7 @@ Rules for every agent and every session working on this repository. It condenses
 ## 0. Session protocol (do this every time)
 
 **Start**
-1. Read this file, then `CURRENT_MILESTONE.md`.
+1. Read this file, then `CURRENT_MILESTONE.md`. On a fresh machine: `brew install mise && mise run setup` (decision 0020).
 2. Read the plan sections the milestone names (`docs/plan/BUILD_PLAN.md` maps sections to work areas). Always re-read `docs/plan/02-principles-and-hard-rules.md` before touching the gate, sign-off, tenancy, IAM, network or the pipeline.
 3. Check `docs/decisions/README.md` for decisions that affect the work. Code depends only on `Accepted` notes.
 4. If the milestone depends on an Open owner decision, stop and ask.
@@ -201,7 +201,7 @@ These keep code, docs and decisions in step. A PR that breaks one is not done.
 - Customer-facing text is plain Swedish (English second), no cloud or code terms, always through i18n.
 
 **Before ending a session or opening a PR**
-- [ ] `scripts/check-docs.sh` passes (links resolve, decision index complete, required files present)
+- [ ] `mise run lint` and `mise run test` pass (formatting, Clippy, cloud-SDK boundary, docs links, cargo-deny, cargo-audit, gitleaks)
 - [ ] Every rule in §3 still holds for what you touched
 - [ ] Docs in the table above updated
 - [ ] `CURRENT_MILESTONE.md` updated
