@@ -1,0 +1,68 @@
+//! Binary entry point: configuration from the environment, logging, the
+//! database pool and the HTTP server with timeouts and graceful shutdown.
+#![forbid(unsafe_code)]
+
+use std::{env, time::Duration};
+
+use actix_web::HttpServer;
+use std::sync::Arc;
+
+use shipsure_api::{AppState, app, auth::TokenValidator};
+use shipsure_db::{PoolConfig, lazy_pool};
+
+#[derive(Debug, thiserror::Error)]
+enum StartupError {
+    #[error("missing environment variable {0}")]
+    Missing(&'static str),
+    #[error("invalid environment variable {0}")]
+    Invalid(&'static str),
+    #[error(transparent)]
+    Telemetry(#[from] shipsure_telemetry::TelemetryError),
+    #[error(transparent)]
+    Db(#[from] shipsure_db::DbError),
+    #[error("server error")]
+    Io(#[from] std::io::Error),
+    #[error("cannot build the token validator")]
+    Auth(#[from] reqwest::Error),
+}
+
+fn var(name: &'static str) -> Result<String, StartupError> {
+    env::var(name).map_err(|_| StartupError::Missing(name))
+}
+
+fn var_or<T: std::str::FromStr>(name: &'static str, default: T) -> Result<T, StartupError> {
+    match env::var(name) {
+        Ok(v) => v.parse().map_err(|_| StartupError::Invalid(name)),
+        Err(_) => Ok(default),
+    }
+}
+
+#[actix_web::main]
+async fn main() -> Result<(), StartupError> {
+    shipsure_telemetry::init("shipsure-api")?;
+
+    let db = lazy_pool(&PoolConfig {
+        url: var("DATABASE_URL")?,
+        max_connections: var_or("DB_MAX_CONNECTIONS", 5)?,
+        acquire_timeout: Duration::from_secs(var_or("DB_ACQUIRE_TIMEOUT_SECS", 3)?),
+        require_tls: var_or("DB_REQUIRE_TLS", true)?,
+    })?;
+    let bind: String = var_or("BIND_ADDR", "0.0.0.0:8080".to_owned())?;
+    let auth = Arc::new(TokenValidator::remote(
+        &var("COGNITO_ISSUER")?,
+        &var("COGNITO_CLIENT_ID")?,
+    )?);
+    let state = AppState { db, auth };
+
+    tracing::info!(%bind, "starting");
+    HttpServer::new(move || app(state.clone()))
+        .bind(&bind)?
+        .client_request_timeout(Duration::from_secs(5))
+        .client_disconnect_timeout(Duration::from_secs(1))
+        .keep_alive(Duration::from_secs(30))
+        .shutdown_timeout(25)
+        .run()
+        .await?;
+    tracing::info!("stopped");
+    Ok(())
+}

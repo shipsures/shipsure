@@ -1,7 +1,8 @@
 [workspace]
 resolver = "3"
-# apps/api and apps/worker join when they get real code (M0.8); no stubs are merged.
+# apps/worker joins when it gets real code (M0.8); no stubs are merged.
 members = [
+  "apps/api",
   "crates/domain",
   "crates/db",
   "crates/manifest",
@@ -18,6 +19,24 @@ edition = "2024"
 rust-version = "1.100.1"
 publish = false
 repository = "https://github.com/shipsures/shipsure"
+
+# Versions checked on crates.io 2026-12-18 (latest stable, actively maintained).
+[workspace.dependencies]
+shipsure-domain = { path = "crates/domain" }
+shipsure-db = { path = "crates/db" }
+shipsure-telemetry = { path = "crates/telemetry" }
+actix-web = { version = "=4.24.2", default-features = false, features = ["macros", "compress-gzip"] }
+tokio = { version = "=1.54.2", features = ["macros", "rt-multi-thread", "signal", "time"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "migrate", "macros", "uuid", "time"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+thiserror = "=2.0.21"
+tracing = "=0.1.45"
+tracing-subscriber = { version = "=0.3.24", features = ["json", "env-filter"] }
+tracing-actix-web = "=0.7.26"
+utoipa = { version = "=6.0.0", features = ["actix_extras"] }
+jsonwebtoken = { version = "=12.0.0", default-features = false, features = ["aws_lc_rs"] }
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "json"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
