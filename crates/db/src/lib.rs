@@ -5,7 +5,10 @@
 
 use std::time::Duration;
 
+pub use sqlx;
 pub use sqlx::PgPool;
+
+pub mod outbox;
 
 #[cfg(feature = "testing")]
 pub mod testing;

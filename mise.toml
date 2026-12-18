@@ -12,6 +12,8 @@ experimental = false
 # Writes always name an explicit admin profile or run from the pipeline.
 AWS_PROFILE = "shipsure-mgmt-ro"
 AWS_REGION = "eu-north-1"
+# Build SQL checks from the committed query cache (crates/db/.sqlx).
+SQLX_OFFLINE = "true"
 
 [tools]
 node = "26.15.1"          # current LTS "Lithium"
@@ -24,6 +26,7 @@ cargo-deny = "0.22.3"
 cargo-audit = "0.23.0"
 osv-scanner = "2.8.0"     # npm and Cargo lockfile advisories
 zizmor = "1.33.1"         # GitHub Actions security linter
+"cargo:sqlx-cli" = { version = "0.9.1", features = "postgres,rustls", default-features = false } # query cache for compile-time-checked SQL
 
 [tasks.setup]
 description = "Install every pinned tool, the Rust toolchain, JS dependencies and git hooks"
@@ -45,6 +48,10 @@ run = "cargo test --workspace --all-targets"
 [tasks.fmt]
 description = "Format Rust and JSON/YAML/TS files"
 run = ["cargo fmt --all", "pnpm exec prettier --write ."]
+
+[tasks.sqlx-prepare]
+description = "Regenerate the SQLx query cache after changing SQL or migrations (needs Docker)"
+run = "./scripts/sqlx-prepare.sh"
 
 [tasks.verify-aws]
 description = "Read-only checks that the AWS foundations work (needs `aws sso login --sso-session shipsure`)"

@@ -1,0 +1,130 @@
+//! Worker entry point: the outbox relay and the queue consumer run until
+//! SIGTERM, and a small HTTP server answers `/healthz` and `/readyz` (the
+//! database answers) for the load balancer and ECS.
+#![forbid(unsafe_code)]
+
+use std::{env, sync::Arc, time::Duration};
+
+use actix_web::{App, HttpResponse, HttpServer, web};
+use shipsure_db::{PgPool, PoolConfig, lazy_pool};
+use shipsure_providers_aws::SqsQueue;
+use shipsure_worker::{ThinSliceHandler, consume_once, relay_once};
+use tokio::sync::watch;
+
+#[derive(Debug, thiserror::Error)]
+enum StartupError {
+    #[error("missing environment variable {0}")]
+    Missing(&'static str),
+    #[error("invalid environment variable {0}")]
+    Invalid(&'static str),
+    #[error(transparent)]
+    Telemetry(#[from] shipsure_telemetry::TelemetryError),
+    #[error(transparent)]
+    Db(#[from] shipsure_db::DbError),
+    #[error("server error")]
+    Io(#[from] std::io::Error),
+}
+
+fn var(name: &'static str) -> Result<String, StartupError> {
+    env::var(name).map_err(|_| StartupError::Missing(name))
+}
+
+fn var_or<T: std::str::FromStr>(name: &'static str, default: T) -> Result<T, StartupError> {
+    env::var(name).map_or(Ok(default), |v| {
+        v.parse().map_err(|_| StartupError::Invalid(name))
+    })
+}
+
+const IDLE: Duration = Duration::from_secs(2);
+const BACKOFF: Duration = Duration::from_secs(5);
+const LONG_POLL: Duration = Duration::from_secs(20);
+
+async fn relay_loop(pool: PgPool, queue: Arc<SqsQueue>, mut stop: watch::Receiver<bool>) {
+    while !*stop.borrow() {
+        let pause = match relay_once(&pool, queue.as_ref()).await {
+            Ok(0) => IDLE,
+            Ok(n) => {
+                tracing::info!(sent = n, "outbox relayed");
+                Duration::ZERO
+            }
+            Err(error) => {
+                tracing::warn!(%error, "relay failed");
+                BACKOFF
+            }
+        };
+        tokio::select! { () = tokio::time::sleep(pause) => {}, _ = stop.changed() => {} }
+    }
+}
+
+async fn consume_loop(pool: PgPool, queue: Arc<SqsQueue>, mut stop: watch::Receiver<bool>) {
+    let handler = ThinSliceHandler;
+    while !*stop.borrow() {
+        tokio::select! {
+            result = consume_once(&pool, queue.as_ref(), &handler, LONG_POLL) => {
+                match result {
+                    Ok(c) if c.handled + c.duplicates + c.failed > 0 => {
+                        tracing::info!(handled = c.handled, duplicates = c.duplicates, failed = c.failed, "consumed");
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        tracing::warn!(%error, "receive failed");
+                        tokio::time::sleep(BACKOFF).await;
+                    }
+                }
+            }
+            _ = stop.changed() => {}
+        }
+    }
+}
+
+async fn readyz(pool: web::Data<PgPool>) -> HttpResponse {
+    match shipsure_db::ping(&pool, Duration::from_secs(2)).await {
+        Ok(()) => HttpResponse::Ok().json(serde_json::json!({ "status": "ready" })),
+        Err(_) => HttpResponse::ServiceUnavailable()
+            .content_type("application/problem+json")
+            .json(serde_json::json!({ "type": "about:blank", "title": "Service Unavailable", "status": 503 })),
+    }
+}
+
+#[actix_web::main]
+async fn main() -> Result<(), StartupError> {
+    shipsure_telemetry::init("shipsure-worker")?;
+    let pool = lazy_pool(&PoolConfig {
+        url: var("DATABASE_URL")?,
+        max_connections: var_or("DB_MAX_CONNECTIONS", 3)?,
+        acquire_timeout: Duration::from_secs(var_or("DB_ACQUIRE_TIMEOUT_SECS", 3)?),
+        require_tls: var_or("DB_REQUIRE_TLS", true)?,
+    })?;
+    let queue = Arc::new(SqsQueue::from_env(var("QUEUE_URL")?).await);
+    let bind: String = var_or("HEALTH_BIND_ADDR", "0.0.0.0:8081".to_owned())?;
+
+    let (stop_tx, stop_rx) = watch::channel(false);
+    let relay = tokio::spawn(relay_loop(pool.clone(), queue.clone(), stop_rx.clone()));
+    let consume = tokio::spawn(consume_loop(pool.clone(), queue, stop_rx));
+
+    let health_pool = web::Data::new(pool);
+    tracing::info!(%bind, "starting");
+    HttpServer::new(move || {
+        App::new()
+            .app_data(health_pool.clone())
+            .route(
+                "/healthz",
+                web::get().to(|| async {
+                    HttpResponse::Ok().json(serde_json::json!({ "status": "ok" }))
+                }),
+            )
+            .route("/readyz", web::get().to(readyz))
+    })
+    .bind(&bind)?
+    .workers(1)
+    .shutdown_timeout(25)
+    .run()
+    .await?;
+
+    // The HTTP server returns on SIGTERM; stop the loops and let in-flight
+    // work finish.
+    let _ = stop_tx.send(true);
+    let _ = tokio::join!(relay, consume);
+    tracing::info!("stopped");
+    Ok(())
+}

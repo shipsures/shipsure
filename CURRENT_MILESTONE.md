@@ -30,6 +30,8 @@
 
 ## Done
 
+- 2026-12-18: M0.8 steps 1 and 3 in code: API with Cognito token validation (#14, merged); worker with outbox relay, idempotent SQS consumer, SQS on ElasticMQ in tests, compile-time-checked SQL with a committed query cache (`mise run sqlx-prepare`).
+
 - 2026-12-18: Decision 0025 accepted (cheap temporary environments, ~USD 0.21/h while running). Owner chose to wait on buying `shipsure.se` (USD 32/year in Route 53, available 2026-12-18).
 - 2026-12-18: **M0.7 CI merged (#10) and proven.**
   - All 8 `ci` jobs pass on main; `bootstrap-plan` runs in CI with read-only roles: no changes.

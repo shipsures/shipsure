@@ -1,2 +1,9 @@
-//! The cloud-neutral Provider trait (docs/plan/06-cloud-provider-layer.md). No cloud SDK may be imported here.
+//! Cloud-neutral interfaces the platform depends on, implemented per cloud
+//! in `crates/providers/<cloud>` (decision 0007). No cloud SDK may be
+//! imported here. The customer-app `Provider` trait
+//! (docs/plan/06-cloud-provider-layer.md) is added in Phase 1.
 #![forbid(unsafe_code)]
+
+pub mod queue;
+
+pub use queue::{Queue, QueueError, QueueMessage};
