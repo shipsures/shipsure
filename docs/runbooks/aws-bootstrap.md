@@ -61,8 +61,12 @@ This is the one IAM user decision 0029 allows. Still signed in as root, open **I
      "Statement": [
        { "Sid": "OwnMfaAndPassword", "Effect": "Allow",
          "Action": ["iam:CreateVirtualMFADevice", "iam:EnableMFADevice", "iam:ResyncMFADevice",
-                    "iam:ListMFADevices", "iam:ChangePassword", "iam:GetUser", "iam:GetLoginProfile"],
+                    "iam:ListMFADevices", "iam:GetMFADevice", "iam:DeactivateMFADevice",
+                    "iam:DeleteVirtualMFADevice", "iam:ChangePassword", "iam:GetUser",
+                    "iam:GetLoginProfile", "iam:GetAccountPasswordPolicy"],
          "Resource": ["arn:aws:iam::*:user/${aws:username}", "arn:aws:iam::*:mfa/*"] },
+       { "Sid": "SeeMfaDeviceList", "Effect": "Allow",
+         "Action": ["iam:ListVirtualMFADevices", "iam:GetAccountPasswordPolicy"], "Resource": "*" },
        { "Sid": "AssumeShipsureRolesWithMfa", "Effect": "Allow",
          "Action": "sts:AssumeRole", "Resource": "arn:aws:iam::*:role/shipsure-*",
          "Condition": { "Bool": { "aws:MultiFactorAuthPresent": "true" } } }
@@ -73,7 +77,11 @@ This is the one IAM user decision 0029 allows. Still signed in as root, open **I
    - console access with a generated password;
    - attach only `shipsure-owner-self-service` and the AWS managed policy `SignInLocalDevelopmentAccess`, which lets `aws login` work (AWS CLI guide, "Login for AWS local development using console credentials");
    - **do not create access keys**, now or later.
-3. Sign in as `shipsure-owner` and register **both** MFA devices for it.
+3. Register **both** MFA devices for `shipsure-owner`:
+   - Find the sign-in address: **IAM → Dashboard → "Sign-in URL for IAM users in this account"**. It looks like `https://<ACCOUNT_ID>.signin.aws.amazon.com/console`. Alternatively, on the normal sign-in page, choose **IAM user** and enter the account id.
+   - Sign out of root, or use a private browser window, and sign in there as `shipsure-owner` with the generated password. Set a new password if asked.
+   - Top right: **shipsure-owner → Security credentials → Multi-factor authentication (MFA) → Assign MFA device**. Add the passkey or security key, then repeat for the authenticator app.
+   - Sign out and back in to check that it asks for MFA.
 4. Back as root, **Roles → Create role** `shipsure-bootstrap`:
    - Trusted entity: **AWS account → This account**, with **Require MFA** ticked.
    - Permissions: `AdministratorAccess`.
