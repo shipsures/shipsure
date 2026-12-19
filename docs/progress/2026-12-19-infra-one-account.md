@@ -5,7 +5,7 @@
   - state bucket; one KMS key for the state and the logs;
   - account trail (multi-Region, validated, KMS) into a log bucket that only `shipsure-ci-bootstrap-apply` and the owner's role may delete from or unprotect;
   - AWS Config with 9 managed rules: root MFA, no root key, S3 public access block, RDS encrypted and not public, trail multi-Region and validated, EBS default encryption, no open SSH;
-  - security alerts by email: root sign-in, sign-in without MFA, IAM changes outside CI, any Organizations or Control Tower write (us-east-1); trail or Config stopped, security group opened to the world, KMS key deletion outside CI (eu-north-1);
+  - security alerts by email, all in eu-north-1 (decision 0030): root sign-in, sign-in without MFA, IAM changes outside CI and any Organizations write come from CloudWatch alarms on the trail's log group; trail or Config stopped, security group opened to the world and KMS key deletion outside CI come from EventBridge rules;
   - USD 15 budget with credits excluded; a brake that attaches `shipsure-budget-brake` to the deploy roles at 100%; a cost anomaly monitor;
   - GitHub OIDC with `shipsure-ci-plan-readonly`, `shipsure-ci-bootstrap-apply` and `shipsure-ci-deploy-<env>`;
   - the **CI boundary** (`policies/ci-boundary.json.tftpl`) on every CI role except bootstrap apply;
@@ -21,8 +21,8 @@
   - `deploy.yml`: no role chaining; the deploy role is re-assumed before long steps;
   - `ci.yml` and `drift.yml`: no member-role variable; platform plans need no role to assume.
 - Scripts:
-  - `verify-aws-foundations.py` rewritten: 15 checks for one account;
-  - `verify-deploy-roles.sh`: 31 allow/deny cases, including the boundary, the other environment and regions;
+  - `verify-aws-foundations.py` rewritten: 16 checks for one account;
+  - `verify-deploy-roles.sh`: 32 allow/deny cases per environment, including the boundary, the other environment and regions;
   - `delete-default-vpcs.py`: one account.
 - `mise.toml`: `AWS_PROFILE=shipsure-readonly`.
 - READMEs and runbooks updated.
@@ -42,18 +42,22 @@
   - the CI boundary allows eu-north-1 only.
 - Follow-up plan: 11 to add, 5 to change, 0 to destroy. The drift it lists is only fields AWS filled in after the first apply (tags, attached policies).
 
+**Second apply (owner ran it, 2026-12-19)**
+- "Apply complete! Resources: 11 added, 4 changed, 0 destroyed."
+- State moved to the S3 bucket (`bootstrap/terraform.tfstate`, SSE-KMS, lock file); 145 resources, same as the local state. The local state files were deleted. `tofu plan` from S3: no changes.
+- GitHub secrets set for the new account: `AWS_CI_PLAN_ROLE_ARN`, `BOOTSTRAP_TFVARS`, `BOOTSTRAP_BACKEND_HCL`, `PLATFORM_<ENV>_BASE_TFVARS` and `_BACKEND_HCL`; `AWS_CI_APPLY_ROLE_ARN` (`aws-bootstrap`); per environment `AWS_CI_DEPLOY_ROLE_ARN`, `RUNTIME_TFVARS`, `RUNTIME_BACKEND_HCL`, `IMAGE_REGISTRY`. `AWS_ACCOUNT_DEPLOY_ROLE_ARN` deleted. Images stay in dev's registry; staging pulls them in the same account through its roles' own policies, so the repository policy is gone (`image_pull_account_ids = []`).
+- Repository variable `AWS_ACCOUNT_READY=true`.
+- `shipsure-readonly` profile added locally (role chaining limits it to 1-hour sessions).
+- `mise run verify-aws`: 12 pass, 3 wait, 1 fail. The fail is root MFA (owner). Waits: 3 Config rules not yet evaluated, the alert subscription not yet confirmed, the default VPC.
+- `mise run verify-deploy-roles`: 64 of 64 cases as expected (32 each for dev and staging).
+
 **Waiting for the owner**
-- Apply the follow-up plan (decision 0030).
 - Approve deleting the default VPC.
 - Turn on root MFA (Config rule `shipsure-root-mfa`; `get-account-summary` shows `AccountMFAEnabled: 0`).
+- Confirm the alert subscription email.
+- Review and merge this pull request.
 
 **Next**
-1. After the apply:
-   - confirm both alert emails;
-   - move the state to S3;
-   - set the GitHub secrets (`AWS_CI_PLAN_ROLE_ARN`, `AWS_CI_APPLY_ROLE_ARN`, `BOOTSTRAP_TFVARS`, `BOOTSTRAP_BACKEND_HCL`; per environment `AWS_CI_DEPLOY_ROLE_ARN`, `RUNTIME_TFVARS`, `RUNTIME_BACKEND_HCL`, `IMAGE_REGISTRY`);
-   - remove `AWS_ACCOUNT_DEPLOY_ROLE_ARN`;
-   - set `AWS_ACCOUNT_READY=true`;
-   - re-enable `reaper` and `drift`.
-2. `mise run verify-aws` and `mise run verify-deploy-roles`.
-3. The base layers for dev and staging, then the staging deploy run.
+1. After the merge: `platform-base` applies the dev and staging base layers from CI; re-enable `reaper` and `drift` (not before: `main` still holds the organisation code until this merges).
+2. The staging deploy run (checks whether CloudFront can be created on the Free plan).
+3. Update TM-010 and TM-020 after a successful run.
