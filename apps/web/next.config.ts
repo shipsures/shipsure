@@ -16,7 +16,10 @@ const config: NextConfig = {
         source: "/:path*",
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "Referrer-Policy", value: "no-referrer" },
+          // Not "no-referrer": under it, browsers send `Origin: null` on form
+          // POSTs, and the API's same-origin check (CSRF) then refuses
+          // sign-out. "same-origin" still sends nothing to other sites.
+          { key: "Referrer-Policy", value: "same-origin" },
           { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         ],
