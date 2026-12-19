@@ -1,0 +1,273 @@
+# ECS on Fargate (arm64): api, worker and web as services, plus a one-off
+# migration task. Images are pinned by digest. Containers run as non-root
+# with a read-only root filesystem and all Linux capabilities dropped. Every
+# role sits under /shipsure-runtime/ with the runtime boundary, which the
+# deploy role requires (infra/modules/deploy-role).
+
+data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
+
+locals {
+  account      = data.aws_caller_identity.current.account_id
+  partition    = data.aws_partition.current.partition
+  role_path    = "/shipsure-runtime/"
+  boundary_arn = "arn:${local.partition}:iam::${local.account}:policy/shipsure-runtime-boundary"
+  log_groups   = toset(["api", "worker", "web", "migrate"])
+  secret_arns  = { for k, s in aws_secretsmanager_secret.this : k => s.arn }
+  db_host      = aws_db_instance.this.address
+  common_db_env = [
+    { name = "DB_HOST", value = local.db_host },
+    { name = "DB_PORT", value = "5432" },
+    { name = "DB_NAME", value = "shipsure" },
+  ]
+}
+
+resource "aws_cloudwatch_log_group" "service" {
+  #checkov:skip=CKV_AWS_338:Temporary environments keep test logs 7 days (decision 0025); production retention is set in Phase 4
+  for_each = local.log_groups
+
+  name              = "/shipsure/${var.environment}/${each.key}"
+  retention_in_days = 7
+  kms_key_id        = var.base.kms_key_arn
+}
+
+resource "aws_ecs_cluster" "this" {
+  #checkov:skip=CKV_AWS_65:Container Insights costs extra; metrics come with the observability baseline (M0.9)
+  name = local.prefix
+}
+
+# --- Roles ------------------------------------------------------------------
+
+data "aws_iam_policy_document" "ecs_tasks_trust" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["ecs-tasks.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account]
+    }
+  }
+}
+
+resource "aws_iam_role" "execution" {
+  name                 = "${local.prefix}-execution"
+  path                 = local.role_path
+  permissions_boundary = local.boundary_arn
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_trust.json
+}
+
+data "aws_iam_policy_document" "execution" {
+  statement {
+    sid       = "PullImages"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"] #checkov:skip=CKV_AWS_356:GetAuthorizationToken has no resource-level permissions
+  }
+
+  statement {
+    sid       = "PullPlatformImages"
+    actions   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+    resources = ["arn:${local.partition}:ecr:${local.region}:*:repository/shipsure-*"]
+  }
+
+  statement {
+    sid       = "WriteLogs"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = [for g in aws_cloudwatch_log_group.service : "${g.arn}:*"]
+  }
+
+  statement {
+    sid       = "InjectSecrets"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = values(local.secret_arns)
+  }
+
+  statement {
+    sid       = "DecryptSecretsAndLogs"
+    actions   = ["kms:Decrypt"]
+    resources = [var.base.kms_key_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "execution" {
+  name   = "pull-log-secrets"
+  role   = aws_iam_role.execution.id
+  policy = data.aws_iam_policy_document.execution.json
+}
+
+resource "aws_iam_role" "task" {
+  for_each = toset(["api", "worker", "web"])
+
+  name                 = "${local.prefix}-${each.key}"
+  path                 = local.role_path
+  permissions_boundary = local.boundary_arn
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_trust.json
+}
+
+data "aws_iam_policy_document" "worker" {
+  statement {
+    sid       = "JobQueue"
+    actions   = ["sqs:SendMessage", "sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility", "sqs:GetQueueAttributes"]
+    resources = [var.base.queue_arn]
+  }
+
+  statement {
+    sid       = "QueueKey"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+    resources = [var.base.kms_key_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "worker" {
+  name   = "job-queue"
+  role   = aws_iam_role.task["worker"].id
+  policy = data.aws_iam_policy_document.worker.json
+}
+
+# --- Task definitions --------------------------------------------------------
+
+locals {
+  hardening = {
+    readonlyRootFilesystem = true
+    user                   = "65532:65532"
+    privileged             = false
+    linuxParameters        = { capabilities = { drop = ["ALL"] }, initProcessEnabled = false }
+  }
+
+  containers = {
+    api = merge(local.hardening, {
+      name         = "api"
+      image        = var.images.api
+      essential    = true
+      portMappings = [{ containerPort = 8080, protocol = "tcp" }]
+      environment = concat(local.common_db_env, [
+        { name = "BIND_ADDR", value = "0.0.0.0:8080" },
+        { name = "DB_USER", value = "shipsure_app" },
+        { name = "COGNITO_ISSUER", value = var.base.user_pool_issuer },
+        { name = "COGNITO_CLIENT_ID", value = aws_cognito_user_pool_client.web.id },
+        { name = "COGNITO_DOMAIN", value = var.base.cognito_domain },
+        { name = "PUBLIC_ORIGIN", value = local.public_origin },
+      ])
+      secrets = [
+        { name = "DB_PASSWORD", valueFrom = local.secret_arns["db-app"] },
+        { name = "COGNITO_CLIENT_SECRET", valueFrom = local.secret_arns["cognito-client"] },
+      ]
+      healthCheck = { command = ["/usr/local/bin/shipsure-api", "healthcheck"], interval = 30, timeout = 5, retries = 3, startPeriod = 10 }
+    })
+
+    worker = merge(local.hardening, {
+      name      = "worker"
+      image     = var.images.worker
+      essential = true
+      environment = concat(local.common_db_env, [
+        { name = "DB_USER", value = "shipsure_app" },
+        { name = "QUEUE_URL", value = var.base.queue_url },
+        { name = "AWS_REGION", value = local.region },
+      ])
+      secrets     = [{ name = "DB_PASSWORD", valueFrom = local.secret_arns["db-app"] }]
+      healthCheck = { command = ["/usr/local/bin/shipsure-worker", "healthcheck"], interval = 30, timeout = 5, retries = 3, startPeriod = 10 }
+    })
+
+    migrate = merge(local.hardening, {
+      name        = "migrate"
+      image       = var.images.worker
+      essential   = true
+      command     = ["migrate"]
+      environment = concat(local.common_db_env, [{ name = "DB_USER", value = "shipsure_admin" }])
+      secrets = [
+        { name = "DB_PASSWORD", valueFrom = local.secret_arns["db-master"] },
+        { name = "APP_DB_PASSWORD", valueFrom = local.secret_arns["db-app"] },
+      ]
+    })
+
+    web = merge(local.hardening, {
+      name         = "web"
+      image        = var.images.web
+      essential    = true
+      portMappings = [{ containerPort = 3000, protocol = "tcp" }]
+      environment = [
+        { name = "API_INTERNAL_URL", value = "http://${aws_lb.this.dns_name}" },
+      ]
+      healthCheck = { command = ["/usr/local/bin/node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval = 30, timeout = 5, retries = 3, startPeriod = 10 }
+    })
+  }
+
+  task_role = { api = "api", worker = "worker", migrate = "worker", web = "web" }
+}
+
+resource "aws_ecs_task_definition" "this" {
+  for_each = local.containers
+
+  family                   = "${local.prefix}-${each.key}"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = 256
+  memory                   = 512
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.task[local.task_role[each.key]].arn
+
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "ARM64"
+  }
+
+  container_definitions = jsonencode([merge(each.value, {
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.service[each.key].name
+        awslogs-region        = local.region
+        awslogs-stream-prefix = each.key
+      }
+    }
+  })])
+}
+
+# --- Services ---------------------------------------------------------------
+
+locals {
+  services = {
+    api    = { port = 8080, target_group = aws_lb_target_group.service["api"].arn }
+    web    = { port = 3000, target_group = aws_lb_target_group.service["web"].arn }
+    worker = { port = 0, target_group = "" }
+  }
+}
+
+resource "aws_ecs_service" "this" {
+  for_each = local.services
+
+  name                              = each.key
+  cluster                           = aws_ecs_cluster.this.id
+  task_definition                   = aws_ecs_task_definition.this[each.key].arn
+  desired_count                     = 1
+  launch_type                       = "FARGATE"
+  platform_version                  = "LATEST"
+  health_check_grace_period_seconds = each.value.port > 0 ? 60 : null
+  enable_execute_command            = false
+  propagate_tags                    = "SERVICE"
+
+  network_configuration {
+    subnets          = local.private_subnets
+    security_groups  = [local.task_sgs[each.key]]
+    assign_public_ip = false
+  }
+
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+
+  dynamic "load_balancer" {
+    for_each = each.value.port > 0 ? [1] : []
+    content {
+      target_group_arn = each.value.target_group
+      container_name   = each.key
+      container_port   = each.value.port
+    }
+  }
+
+  depends_on = [aws_lb_listener.http, aws_lb_listener_rule.api, aws_vpc_endpoint.interface, aws_route.private_egress]
+}

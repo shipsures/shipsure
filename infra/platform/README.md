@@ -5,7 +5,7 @@ Each environment (dev, staging) has two layers with separate state (decision 002
 | Layer | Folder | State key | Lives |
 | --- | --- | --- | --- |
 | base | `base/` | `platform/<env>/base/terraform.tfstate` | Always (about USD 1 per month: one KMS key) |
-| runtime | `runtime/` (next) | `platform/<env>/runtime/terraform.tfstate` | Only while needed, then destroyed |
+| runtime | `runtime/` | `platform/<env>/runtime/terraform.tfstate` | Only while needed, then destroyed (about USD 0.21 per hour); every resource carries an `expires-at` tag |
 
 One configuration serves both environments; the environment comes from variables.
 
