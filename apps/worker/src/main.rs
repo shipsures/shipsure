@@ -99,11 +99,24 @@ async fn main() -> Result<(), StartupError> {
     }
     shipsure_telemetry::init("shipsure-worker")?;
     let pool = lazy_pool(&PoolConfig {
-        url: var("DATABASE_URL")?,
+        connect: shipsure_db::Connect::from_env()?,
+        root_cert: env::var_os("DB_ROOT_CERT").map(Into::into),
         max_connections: var_or("DB_MAX_CONNECTIONS", 3)?,
         acquire_timeout: Duration::from_secs(var_or("DB_ACQUIRE_TIMEOUT_SECS", 3)?),
         require_tls: var_or("DB_REQUIRE_TLS", true)?,
     })?;
+    // `shipsure-worker migrate`: a one-off task, run as the migration role
+    // before a deploy. Applies migrations, then lets the application role sign
+    // in with APP_DB_PASSWORD (both injected from Secrets Manager).
+    if env::args().nth(1).as_deref() == Some("migrate") {
+        shipsure_db::migrate(&pool).await?;
+        tracing::info!("migrations applied");
+        if let Ok(password) = env::var("APP_DB_PASSWORD") {
+            shipsure_db::set_app_role_password(&pool, &password).await?;
+            tracing::info!(role = shipsure_db::APP_ROLE, "application role can sign in");
+        }
+        return Ok(());
+    }
     let queue = Arc::new(SqsQueue::from_env(var("QUEUE_URL")?).await);
     let bind: String = var_or("HEALTH_BIND_ADDR", "0.0.0.0:8081".to_owned())?;
 

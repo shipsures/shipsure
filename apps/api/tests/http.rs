@@ -29,7 +29,10 @@ fn unreachable_db() -> Result<AppState, shipsure_db::DbError> {
         auth: no_keys(),
         oidc: common::oidc("https://auth.platform.test"),
         db: lazy_pool(&PoolConfig {
-            url: "postgres://nobody:nothing@127.0.0.1:1/none".to_owned(),
+            connect: shipsure_db::Connect::Url(
+                "postgres://nobody:nothing@127.0.0.1:1/none".to_owned(),
+            ),
+            root_cert: None,
             max_connections: 1,
             acquire_timeout: Duration::from_millis(300),
             require_tls: false,
@@ -72,7 +75,8 @@ async fn readyz_is_ready_when_the_database_answers() {
         auth: no_keys(),
         oidc: common::oidc("https://auth.platform.test"),
         db: lazy_pool(&PoolConfig {
-            url: pg.url.clone(),
+            connect: shipsure_db::Connect::Url(pg.url.clone()),
+            root_cert: None,
             max_connections: 2,
             acquire_timeout: Duration::from_secs(5),
             require_tls: false,

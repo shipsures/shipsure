@@ -17,9 +17,15 @@ WORKDIR /src
 # SQL is checked against the committed query cache (crates/db/.sqlx); no database at build time.
 ENV SQLX_OFFLINE=true \
     CARGO_TERM_COLOR=never
+# Amazon RDS CA bundle for eu-north-1 (TLS to the database is verified,
+# docs/BRIEF.md §5); the checksum pins it.
+ARG RDS_CA_SHA256=8d8dc42958c7b9351846609d552b4b38f3b19c92c9d4816b2f814fd148fe18be
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends musl-tools \
+    && apt-get install -y --no-install-recommends musl-tools curl \
     && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /out \
+    && curl -fsS --proto '=https' --tlsv1.2 -o /out/rds-ca.pem https://truststore.pki.rds.amazonaws.com/eu-north-1/eu-north-1-bundle.pem \
+    && echo "${RDS_CA_SHA256}  /out/rds-ca.pem" | sha256sum -c - \
     && rustup target add "$(uname -m)-unknown-linux-musl" \
     && cargo install cargo-auditable --version 0.7.8 --locked
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
@@ -28,11 +34,12 @@ COPY apps/worker apps/worker
 COPY crates crates
 RUN target="$(uname -m)-unknown-linux-musl" \
     && cargo auditable build --release --locked --target "$target" --bin shipsure-api --bin shipsure-worker \
-    && mkdir -p /out \
     && cp "target/$target/release/shipsure-api" "target/$target/release/shipsure-worker" /out/
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS api
 COPY --from=build /out/shipsure-api /usr/local/bin/shipsure-api
+COPY --from=build /out/rds-ca.pem /etc/ssl/rds/eu-north-1-bundle.pem
+ENV DB_ROOT_CERT=/etc/ssl/rds/eu-north-1-bundle.pem
 USER 65532:65532
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/local/bin/shipsure-api", "healthcheck"]
@@ -40,6 +47,8 @@ ENTRYPOINT ["/usr/local/bin/shipsure-api"]
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS worker
 COPY --from=build /out/shipsure-worker /usr/local/bin/shipsure-worker
+COPY --from=build /out/rds-ca.pem /etc/ssl/rds/eu-north-1-bundle.pem
+ENV DB_ROOT_CERT=/etc/ssl/rds/eu-north-1-bundle.pem
 USER 65532:65532
 EXPOSE 8081
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/local/bin/shipsure-worker", "healthcheck"]

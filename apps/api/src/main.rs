@@ -55,7 +55,8 @@ async fn main() -> Result<(), StartupError> {
     shipsure_telemetry::init("shipsure-api")?;
 
     let db = lazy_pool(&PoolConfig {
-        url: var("DATABASE_URL")?,
+        connect: shipsure_db::Connect::from_env()?,
+        root_cert: env::var_os("DB_ROOT_CERT").map(Into::into),
         max_connections: var_or("DB_MAX_CONNECTIONS", 5)?,
         acquire_timeout: Duration::from_secs(var_or("DB_ACQUIRE_TIMEOUT_SECS", 3)?),
         require_tls: var_or("DB_REQUIRE_TLS", true)?,

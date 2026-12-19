@@ -7,10 +7,11 @@ use shipsure_db::{PoolConfig, lazy_pool, migrate, ping};
 
 fn config(url: String) -> PoolConfig {
     PoolConfig {
-        url,
+        connect: shipsure_db::Connect::Url(url),
         max_connections: 2,
         acquire_timeout: Duration::from_secs(5),
         require_tls: false,
+        root_cert: None,
     }
 }
 
@@ -42,7 +43,8 @@ async fn ping_succeeds_when_database_answers() {
 #[tokio::test]
 async fn ping_fails_fast_when_database_is_unreachable() {
     let pool = lazy_pool(&PoolConfig {
-        url: "postgres://nobody:nothing@127.0.0.1:1/none".to_owned(),
+        connect: shipsure_db::Connect::Url("postgres://nobody:nothing@127.0.0.1:1/none".to_owned()),
+        root_cert: None,
         max_connections: 1,
         acquire_timeout: Duration::from_millis(300),
         require_tls: false,
@@ -56,4 +58,81 @@ fn invalid_url_is_rejected_without_echoing_it() {
     let err =
         lazy_pool(&config("not a url with a secret: hunter2".to_owned())).expect_err("invalid");
     assert!(!err.to_string().contains("hunter2"));
+}
+
+/// The application role can use the app's tables but cannot bypass RLS,
+/// create objects or read the migration history (docs/BRIEF.md §5 Tenancy).
+#[tokio::test]
+async fn app_role_is_limited() {
+    let db = TestDatabase::start().expect("database");
+    let admin = lazy_pool(&config(db.url.clone())).expect("pool");
+    migrate(&admin).await.expect("migrate");
+    shipsure_db::set_app_role_password(&admin, "it's a test password; \"quoted\"")
+        .await
+        .expect("password");
+    // Migrations and the password are idempotent.
+    migrate(&admin).await.expect("migrate again");
+    shipsure_db::set_app_role_password(&admin, "it's a test password; \"quoted\"")
+        .await
+        .expect("password again");
+
+    let flags: (bool, bool, bool, bool) = shipsure_db::sqlx::query_as(
+        "SELECT rolsuper, rolbypassrls, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = $1",
+    )
+    .bind(shipsure_db::APP_ROLE)
+    .fetch_one(&admin)
+    .await
+    .expect("role");
+    assert_eq!(flags, (false, false, false, false));
+    let owned: i64 =
+        shipsure_db::sqlx::query_scalar("SELECT count(*) FROM pg_tables WHERE tableowner = $1")
+            .bind(shipsure_db::APP_ROLE)
+            .fetch_one(&admin)
+            .await
+            .expect("owned");
+    assert_eq!(owned, 0);
+
+    let app = lazy_pool(&PoolConfig {
+        connect: shipsure_db::Connect::Parts {
+            host: "127.0.0.1".to_owned(),
+            port: db.port,
+            database: "postgres".to_owned(),
+            user: shipsure_db::APP_ROLE.to_owned(),
+            password: "it's a test password; \"quoted\"".to_owned(),
+        },
+        ..config(String::new())
+    })
+    .expect("app pool");
+
+    let mut tx = app.begin().await.expect("begin");
+    shipsure_db::outbox::enqueue(&mut tx, "ping", &serde_json::json!({}))
+        .await
+        .expect("insert as app");
+    tx.commit().await.expect("commit");
+
+    for forbidden in [
+        "CREATE TABLE app_made (id int)",
+        "SELECT * FROM _sqlx_migrations",
+        "ALTER TABLE outbox ADD COLUMN x int",
+        "DROP TABLE sessions",
+        "CREATE ROLE sneaky",
+    ] {
+        let result = shipsure_db::sqlx::raw_sql(forbidden).execute(&app).await;
+        assert!(result.is_err(), "app role could run: {forbidden}");
+    }
+}
+
+#[test]
+fn connection_settings_never_print_secrets() {
+    let parts = shipsure_db::Connect::Parts {
+        host: "db.internal".to_owned(),
+        port: 5432,
+        database: "shipsure".to_owned(),
+        user: "shipsure_app".to_owned(),
+        password: "hunter2-secret".to_owned(),
+    };
+    let url = shipsure_db::Connect::Url("postgres://u:hunter2-secret@h/db".to_owned());
+    for printed in [format!("{parts:?}"), format!("{url:?}")] {
+        assert!(!printed.contains("hunter2-secret"), "{printed}");
+    }
 }

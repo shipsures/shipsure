@@ -101,7 +101,8 @@ pub fn id_claims(nonce: &str) -> Value {
 /// A pool for a database that does not exist (connects lazily, fails fast).
 pub fn unreachable_pool() -> PgPool {
     lazy_pool(&PoolConfig {
-        url: "postgres://nobody:nothing@127.0.0.1:1/none".to_owned(),
+        connect: shipsure_db::Connect::Url("postgres://nobody:nothing@127.0.0.1:1/none".to_owned()),
+        root_cert: None,
         max_connections: 1,
         acquire_timeout: Duration::from_millis(300),
         require_tls: false,
