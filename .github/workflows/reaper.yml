@@ -60,7 +60,7 @@ jobs:
           ENVIRONMENT: ${{ matrix.environment }}
         run: |
           tofu init -input=false -no-color -backend-config=backend.hcl > /dev/null
-          resources="$(tofu state list)"
+          resources="$(bash ../../../scripts/runtime-state-list.sh)"
           if [ -z "$resources" ]; then
             echo "${ENVIRONMENT}: not running"
             exit 0
