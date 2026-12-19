@@ -68,7 +68,12 @@ resource "aws_lb_listener_rule" "api" {
   }
 }
 
-# --- WAF (CloudFront scope lives in us-east-1) -------------------------------
+# --- WAF on the load balancer (decision 0030) ---------------------------------
+# A CloudFront-scoped web ACL must be created in us-east-1, where AWS's
+# organisation lets the account create nothing. The web ACL is regional and
+# sits on the internal ALB, so every request CloudFront forwards is still
+# inspected. The ALB sees CloudFront's address as the source, so the rate
+# limit counts the client address CloudFront puts in X-Forwarded-For.
 
 locals {
   managed_rule_groups = {
@@ -81,10 +86,9 @@ locals {
 resource "aws_wafv2_web_acl" "this" {
   #checkov:skip=CKV_AWS_192:Log4j rules are in AWSManagedRulesKnownBadInputsRuleSet, attached through the dynamic block Checkov cannot evaluate
   #checkov:skip=CKV2_AWS_31:WAF logging comes with the observability baseline (M0.9)
-  provider    = aws.us_east_1
   name        = local.prefix
   description = "Shipsure ${var.environment}: AWS managed rules and a per-IP rate limit"
-  scope       = "CLOUDFRONT"
+  scope       = "REGIONAL"
 
   default_action {
     allow {}
@@ -122,7 +126,11 @@ resource "aws_wafv2_web_acl" "this" {
       rate_based_statement {
         limit                 = 1000
         evaluation_window_sec = 300
-        aggregate_key_type    = "IP"
+        aggregate_key_type    = "FORWARDED_IP"
+        forwarded_ip_config {
+          header_name       = "X-Forwarded-For"
+          fallback_behavior = "MATCH"
+        }
       }
     }
     visibility_config {
@@ -137,6 +145,11 @@ resource "aws_wafv2_web_acl" "this" {
     metric_name                = local.prefix
     sampled_requests_enabled   = true
   }
+}
+
+resource "aws_wafv2_web_acl_association" "alb" {
+  resource_arn = aws_lb.this.arn
+  web_acl_arn  = aws_wafv2_web_acl.this.arn
 }
 
 # --- CloudFront --------------------------------------------------------------
@@ -166,6 +179,7 @@ data "aws_cloudfront_origin_request_policy" "all_viewer" {
 
 resource "aws_cloudfront_distribution" "this" {
   #checkov:skip=CKV_AWS_305:Dynamic application; there is no static root object
+  #checkov:skip=CKV_AWS_68:The web ACL is on the ALB, the only origin, because the account cannot create the CloudFront-scoped one in us-east-1 (decision 0030)
   #checkov:skip=CKV_AWS_86:Access logs come with the observability baseline (M0.9)
   #checkov:skip=CKV_AWS_174:The default cloudfront.net certificate is used until the domain exists; it cannot set a minimum protocol version (decision 0026)
   #checkov:skip=CKV_AWS_310:No origin failover for a temporary environment with one origin
@@ -179,7 +193,6 @@ resource "aws_cloudfront_distribution" "this" {
   http_version    = "http2and3"
   is_ipv6_enabled = true
   price_class     = "PriceClass_100"
-  web_acl_id      = aws_wafv2_web_acl.this.arn
 
   origin {
     origin_id   = "alb"

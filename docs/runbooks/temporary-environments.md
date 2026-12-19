@@ -9,7 +9,7 @@ GitHub → Actions → **deploy** → Run workflow (branch `main` only):
 - `environment`: `staging` or `dev`.
 - `keep_hours`: `0` destroys the environment as soon as the checks finish; `1`–`8` keeps it for that many hours so you can use it. The reaper then destroys it.
 
-The run builds the three images once, scans them (fails on high or critical), pushes them to the cp-dev registry, signs them by digest (decision 0028), verifies the signatures, applies the runtime layer with those digests, runs the database migration task, waits for stable services, runs `scripts/smoke-test.sh` against the public address, sends a ping through the queue, runs the Playwright sign-in test with a temporary test user, and deploys a deliberately broken api revision to prove the automatic rollback. The address is in the run summary.
+The run builds the three images once, scans them (fails on high or critical), pushes them to the dev registry, signs them by digest (decision 0028), verifies the signatures, applies the runtime layer with those digests, runs the database migration task, waits for stable services, runs `scripts/smoke-test.sh` against the public address, sends a ping through the queue, runs the Playwright sign-in test with a temporary test user, and deploys a deliberately broken api revision to prove the automatic rollback. The address is in the run summary.
 
 A failed or cancelled run is always destroyed.
 
@@ -37,8 +37,7 @@ The workflows read these GitHub **environment** secrets (`dev`, `staging`); valu
 
 | Secret | Holds |
 | --- | --- |
-| `AWS_CI_DEPLOY_ROLE_ARN` | Management-account deploy role for the environment (state access) |
-| `AWS_ACCOUNT_DEPLOY_ROLE_ARN` | Deploy role in the environment's account (ECR, ECS) |
+| `AWS_CI_DEPLOY_ROLE_ARN` | `shipsure-ci-deploy-<env>`, assumed from GitHub's OIDC token (decision 0029: one account, no role chaining) |
 | `RUNTIME_TFVARS` | `infra/platform/runtime/<env>.tfvars` (see `runtime.example.tfvars`) |
 | `RUNTIME_BACKEND_HCL` | Backend settings with key `platform/<env>/runtime/terraform.tfstate` |
-| `IMAGE_REGISTRY` | The cp-dev ECR registry host |
+| `IMAGE_REGISTRY` | The dev ECR registry host (`<account>.dkr.ecr.eu-north-1.amazonaws.com`) |

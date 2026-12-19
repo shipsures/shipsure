@@ -1,8 +1,8 @@
 # ECS on Fargate (arm64): api, worker and web as services, plus a one-off
 # migration task. Images are pinned by digest. Containers run as non-root
 # with a read-only root filesystem and all Linux capabilities dropped. Every
-# role sits under /shipsure-runtime/ with the runtime boundary, which the
-# deploy role requires (infra/modules/deploy-role).
+# role sits under /shipsure-runtime/<environment>/ with that environment's
+# runtime boundary, which the deploy role requires (infra/modules/deploy-role).
 
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
@@ -10,8 +10,8 @@ data "aws_partition" "current" {}
 locals {
   account      = data.aws_caller_identity.current.account_id
   partition    = data.aws_partition.current.partition
-  role_path    = "/shipsure-runtime/"
-  boundary_arn = "arn:${local.partition}:iam::${local.account}:policy/shipsure-runtime-boundary"
+  role_path    = "/shipsure-runtime/${var.environment}/"
+  boundary_arn = "arn:${local.partition}:iam::${local.account}:policy/shipsure-${var.environment}-runtime-boundary"
   log_groups   = toset(["api", "worker", "web", "migrate"])
   secret_arns  = { for k, s in aws_secretsmanager_secret.this : k => s.arn }
   db_host      = aws_db_instance.this.address

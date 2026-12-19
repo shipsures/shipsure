@@ -17,18 +17,18 @@ resource "aws_vpc" "this" {
   enable_dns_support   = true
   enable_dns_hostnames = true
 
-  tags = { Name = "shipsure-${var.name}" }
+  tags = { environment = var.name, Name = "shipsure-${var.name}" }
 }
 
 # Adopt the VPC's default security group and remove all its rules.
 resource "aws_default_security_group" "this" {
   vpc_id = aws_vpc.this.id
-  tags   = { Name = "shipsure-${var.name}-default-unused" }
+  tags   = { environment = var.name, Name = "shipsure-${var.name}-default-unused" }
 }
 
 resource "aws_internet_gateway" "this" {
   vpc_id = aws_vpc.this.id
-  tags   = { Name = "shipsure-${var.name}" }
+  tags   = { environment = var.name, Name = "shipsure-${var.name}" }
 }
 
 resource "aws_subnet" "public" {
@@ -39,7 +39,7 @@ resource "aws_subnet" "public" {
   cidr_block              = cidrsubnet(var.cidr_block, 8, count.index)
   map_public_ip_on_launch = false
 
-  tags = { Name = "shipsure-${var.name}-public-${local.azs[count.index]}", tier = "public" }
+  tags = { environment = var.name, Name = "shipsure-${var.name}-public-${local.azs[count.index]}", tier = "public" }
 }
 
 resource "aws_subnet" "private" {
@@ -49,7 +49,7 @@ resource "aws_subnet" "private" {
   availability_zone = local.azs[count.index]
   cidr_block        = cidrsubnet(var.cidr_block, 8, 10 + count.index)
 
-  tags = { Name = "shipsure-${var.name}-private-${local.azs[count.index]}", tier = "private" }
+  tags = { environment = var.name, Name = "shipsure-${var.name}-private-${local.azs[count.index]}", tier = "private" }
 }
 
 resource "aws_subnet" "data" {
@@ -59,12 +59,12 @@ resource "aws_subnet" "data" {
   availability_zone = local.azs[count.index]
   cidr_block        = cidrsubnet(var.cidr_block, 8, 20 + count.index)
 
-  tags = { Name = "shipsure-${var.name}-data-${local.azs[count.index]}", tier = "data" }
+  tags = { environment = var.name, Name = "shipsure-${var.name}-data-${local.azs[count.index]}", tier = "data" }
 }
 
 resource "aws_route_table" "public" {
   vpc_id = aws_vpc.this.id
-  tags   = { Name = "shipsure-${var.name}-public" }
+  tags   = { environment = var.name, Name = "shipsure-${var.name}-public" }
 }
 
 resource "aws_route" "public_internet" {
@@ -83,7 +83,7 @@ resource "aws_route_table_association" "public" {
 # Private and data subnets have no route to the internet.
 resource "aws_route_table" "private" {
   vpc_id = aws_vpc.this.id
-  tags   = { Name = "shipsure-${var.name}-private" }
+  tags   = { environment = var.name, Name = "shipsure-${var.name}-private" }
 }
 
 resource "aws_route_table_association" "private" {
@@ -106,5 +106,5 @@ resource "aws_vpc_endpoint" "s3" {
   vpc_endpoint_type = "Gateway"
   route_table_ids   = [aws_route_table.private.id]
 
-  tags = { Name = "shipsure-${var.name}-s3" }
+  tags = { environment = var.name, Name = "shipsure-${var.name}-s3" }
 }

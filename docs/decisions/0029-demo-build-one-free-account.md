@@ -1,6 +1,6 @@
 # 0029. Build the demo in one AWS account on the Free plan, without an organisation of our own
 
-- Status: Proposed (owner's instruction 2026-12-19; Accepted when the owner merges the pull request that adds it)
+- Status: Accepted (owner merged PR #32, 2026-12-19); amended by [0030](0030-account-limited-to-eu-north-1.md)
 - Date: 2026-12-19
 - Deciders: owner
 - Supersedes for now: [0008](0008-aws-account-structure.md) (account structure), [0021](0021-aws-signup-advanced.md) (sign-up path), [0022](0022-four-member-accounts-for-now.md) (four member accounts), [0023](0023-aws-foundations-design.md) (foundations design). Amends [0013](0013-development-budget.md) (budget) and [0025](0025-thin-slice-cheap-environments.md) (environments)

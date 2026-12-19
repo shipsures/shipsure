@@ -1,15 +1,9 @@
-locals {
-  # Member account names, checked against the organisation before any change.
-  member_account_names = {
-    log_archive = "shipsure-log-archive"
-    security    = "shipsure-security"
-    cp_dev      = "shipsure-cp-dev"
-    cp_staging  = "shipsure-cp-staging"
-  }
+data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
 
-  member_role_arn = {
-    for k, id in var.account_ids : k => "arn:aws:iam::${id}:role/${var.member_role_name}"
-  }
+locals {
+  account   = var.account_id
+  partition = data.aws_partition.current.partition
 
   base_tags = {
     owner        = "shipsure-platform"
@@ -18,13 +12,24 @@ locals {
     repository   = var.github_repository
   }
 
-  org_trail_name    = "shipsure-org-trail"
-  org_trail_arn     = "arn:aws:cloudtrail:${var.region}:${var.account_ids.management}:trail/${local.org_trail_name}"
-  state_bucket_name = "shipsure-tfstate-${var.account_ids.management}"
-  log_bucket_name   = "shipsure-logs-${var.account_ids.log_archive}"
-  all_account_ids   = values(var.account_ids)
+  trail_name        = "shipsure-trail"
+  trail_arn         = "arn:${local.partition}:cloudtrail:${var.region}:${local.account}:trail/${local.trail_name}"
+  state_bucket_name = "shipsure-tfstate-${local.account}"
+  log_bucket_name   = "shipsure-logs-${local.account}"
 
-  # The role that applies infrastructure in member accounts. SCPs exempt it
-  # from the security-baseline protections so code can manage them.
-  exempt_role_name = "OrganizationAccountAccessRole"
+  owner_role_arn = "arn:${local.partition}:iam::${local.account}:role${var.owner_role_path}${var.owner_role_name}"
+
+  # Roles CI uses. Alerts on IAM changes ignore these; everything else is
+  # a person or an unknown caller.
+  ci_role_prefix = "shipsure-ci-"
+
+  ci_boundary_name = "shipsure-ci-boundary"
+  ci_boundary_arn  = "arn:${local.partition}:iam::${local.account}:policy/${local.ci_boundary_name}"
+}
+
+check "right_account" {
+  assert {
+    condition     = data.aws_caller_identity.current.account_id == var.account_id
+    error_message = "The credentials belong to another account than account_id."
+  }
 }

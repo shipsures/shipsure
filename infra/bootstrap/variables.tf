@@ -9,24 +9,18 @@ variable "region" {
   }
 }
 
-variable "account_ids" {
-  description = "Account ids by role. Kept in a git-ignored tfvars file or CI variables, never committed (decision 0016)."
-  type = object({
-    management  = string
-    log_archive = string
-    security    = string
-    cp_dev      = string
-    cp_staging  = string
-  })
+variable "account_id" {
+  description = "The one AWS account (decision 0029). Kept in a git-ignored tfvars file or CI secret, never committed (decision 0016)."
+  type        = string
 
   validation {
-    condition     = alltrue([for id in values(var.account_ids) : can(regex("^[0-9]{12}$", id))])
-    error_message = "Every account id must be 12 digits."
+    condition     = can(regex("^[0-9]{12}$", var.account_id))
+    error_message = "The account id must be 12 digits."
   }
 }
 
 variable "alert_email" {
-  description = "Owner's alert address for budgets, anomalies and security findings (ALERT_EMAIL)."
+  description = "Owner's alert address for budgets, anomalies and security alerts (ALERT_EMAIL)."
   type        = string
   sensitive   = true
 
@@ -36,10 +30,16 @@ variable "alert_email" {
   }
 }
 
-variable "member_role_name" {
-  description = "Role assumed in member accounts. OrganizationAccountAccessRole for applies; shipsure-ci-plan-readonly for CI plans."
+variable "owner_role_name" {
+  description = "The AWS-managed role the owner signs in to (decision 0029). It may assume shipsure-readonly."
   type        = string
-  default     = "OrganizationAccountAccessRole"
+  default     = "AccountFullAccessRole"
+}
+
+variable "owner_role_path" {
+  description = "Path of the AWS-managed owner role."
+  type        = string
+  default     = "/managed/"
 }
 
 variable "github_repository" {
@@ -54,36 +54,23 @@ variable "github_oidc_subject_prefix" {
   default     = "repo:shipsures@370726331/shipsure@1502058015"
 }
 
-variable "monthly_budget_usd" {
-  description = "Organisation development budget (decision 0013)."
-  type        = number
-  default     = 60
-}
-
-variable "account_budgets_usd" {
-  description = "Per-account monthly budgets, for early warnings by account."
-  type        = map(number)
+variable "environments" {
+  description = "Platform environments in this account, each with its own deploy role and VPC (decision 0029)."
+  type        = map(object({ cidr_block = string }))
   default = {
-    management  = 5
-    log_archive = 5
-    security    = 15
-    cp_dev      = 25
-    cp_staging  = 25
+    dev     = { cidr_block = "10.10.0.0/16" }
+    staging = { cidr_block = "10.20.0.0/16" }
   }
 }
 
-variable "anomaly_monitor_arn" {
-  description = "ARN of the AWS-created Default-Services-Monitor, imported into code."
-  type        = string
-}
-
-variable "anomaly_subscription_arn" {
-  description = "ARN of the AWS-created Default-Services-Subscription, imported into code."
-  type        = string
+variable "monthly_budget_usd" {
+  description = "Monthly budget of actual usage, credits not counted (decision 0029: about USD 15 while on the Free plan)."
+  type        = number
+  default     = 15
 }
 
 variable "anomaly_alert_threshold_usd" {
   description = "Email when an anomaly's total impact reaches this amount."
   type        = number
-  default     = 5
+  default     = 3
 }

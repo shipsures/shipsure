@@ -1,5 +1,5 @@
-# Outputs contain account ids inside ARNs, so they are marked sensitive and
-# never printed in CI logs of this public repository (decision 0016).
+# Outputs contain the account id inside ARNs, so they are marked sensitive
+# and never printed in CI logs of this public repository (decision 0016).
 
 output "state_bucket" {
   description = "State bucket name, for backend.hcl."
@@ -14,24 +14,23 @@ output "state_kms_key_arn" {
 }
 
 output "ci_role_arns" {
-  description = "Roles for GitHub Actions (stored as Actions variables in M0.7)."
+  description = "Roles for GitHub Actions: AWS_CI_PLAN_ROLE_ARN, AWS_CI_APPLY_ROLE_ARN, and AWS_CI_DEPLOY_ROLE_ARN per GitHub environment."
   value = {
-    plan  = aws_iam_role.ci_plan.arn
-    apply = aws_iam_role.ci_apply.arn
+    plan   = aws_iam_role.ci_plan.arn
+    apply  = aws_iam_role.ci_apply.arn
+    deploy = { for env, r in module.deploy_role : env => r.role_arn }
   }
   sensitive = true
+}
+
+output "readonly_role_arn" {
+  description = "The owner's day-to-day read-only role."
+  value       = aws_iam_role.readonly.arn
+  sensitive   = true
 }
 
 output "network" {
   description = "VPC and subnet ids per environment."
-  value = {
-    dev     = module.network_dev
-    staging = module.network_staging
-  }
-  sensitive = true
-}
-
-output "ci_deploy_role_arns" {
-  description = "CI deploy roles in the management account, by environment (GitHub secret AWS_CI_DEPLOY_ROLE_ARN in each GitHub environment)."
-  value       = { for env, role in aws_iam_role.ci_deploy : env => role.arn }
+  value       = module.network
+  sensitive   = true
 }

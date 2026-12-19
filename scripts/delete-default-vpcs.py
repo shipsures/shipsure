@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
-"""Delete the AWS-created default VPC in eu-north-1 in every Shipsure account.
+"""Delete the AWS-created default VPC in eu-north-1 in the Shipsure account.
 
-Owner-approved one-off (2026-12-18; docs/runbooks/delete-default-vpcs.md).
-CIS AWS Foundations recommends removing unused default VPCs. Other Regions
-are fenced by the region-guardrail SCP and are not touched.
+Owner-approved action only (docs/runbooks/delete-default-vpcs.md). CIS AWS
+Foundations recommends removing unused default VPCs.
 
-Safety: an account is skipped if its default VPC has any network interface
-(something is using it). Dry run by default; pass --execute to delete.
-Uses the SSO admin profiles shipsure-<account>-admin.
+Safety: skipped if the default VPC has any network interface (something is
+using it). Dry run by default; pass --execute to delete. Uses the profile
+named by --profile (default shipsure-demo, the `aws login` profile; decision
+0029).
 """
 import json, subprocess, sys
 
 REGION = "eu-north-1"
-ACCOUNTS = ["mgmt", "log-archive", "security", "cp-dev", "cp-staging"]
+PROFILE = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--profile=")), "shipsure-demo")
+ACCOUNTS = [PROFILE]
 EXECUTE = "--execute" in sys.argv
 
 
 def aws(profile, *args):
-    out = subprocess.run(["aws", "--profile", f"shipsure-{profile}-admin", "--region", REGION, "--output", "json", *args],
+    out = subprocess.run(["aws", "--profile", profile, "--region", REGION, "--output", "json", *args],
                          capture_output=True, text=True)
     if out.returncode != 0:
         raise RuntimeError(out.stderr.strip().splitlines()[-1])

@@ -263,9 +263,9 @@ jobs:
       - run: tofu init -input=false -no-color -backend-config=backend.hcl > /dev/null
       # Read-only plans never write state, so they take no lock: a cancelled
       # run (for example after a force-push) cannot leave a stale lock behind.
-      - name: Plan (read-only roles in member accounts)
+      - name: Plan (read-only role)
         run: |
-          if ! tofu plan -input=false -no-color -lock=false -var member_role_name=shipsure-ci-plan-readonly -out=ci.tfplan > plan.log 2>&1; then
+          if ! tofu plan -input=false -no-color -lock=false -out=ci.tfplan > plan.log 2>&1; then
             echo "Plan failed. Errors (values redacted):"
             grep -A6 '^Error' plan.log | sed -E 's/[0-9]{12}/<id>/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g'
             exit 1
@@ -282,7 +282,7 @@ jobs:
 
   platform-plan:
     # Read-only plans of each environment's base layer (decision 0025), with
-    # the read-only member roles. Same-repository pull requests only.
+    # the read-only plan role. Same-repository pull requests only.
     if: >-
       vars.AWS_ACCOUNT_READY == 'true' &&
       github.event_name == 'pull_request' &&
@@ -317,17 +317,15 @@ jobs:
           printf '%s\n' "$TFVARS" > env.auto.tfvars
           printf '%s\n' "$BACKEND" > backend.hcl
           grep -ohE '[0-9]{12}' env.auto.tfvars backend.hcl | sort -u | while read -r v; do echo "::add-mask::$v"; done
-          account="$(sed -nE 's/^account_id *= *"([0-9]{12})"/\1/p' env.auto.tfvars)"
-          echo "PLAN_ROLE=arn:aws:iam::${account}:role/shipsure-ci-plan-readonly" >> "$GITHUB_ENV"
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_CI_PLAN_ROLE_ARN }}
           aws-region: eu-north-1
           mask-aws-account-id: true
       - run: tofu init -input=false -no-color -backend-config=backend.hcl > /dev/null
-      - name: Plan (read-only role in the environment's account)
+      - name: Plan (read-only role; one account, decision 0029)
         run: |
-          if ! tofu plan -input=false -no-color -lock=false -var "deploy_role_arn=${PLAN_ROLE}" -out=ci.tfplan > plan.log 2>&1; then
+          if ! tofu plan -input=false -no-color -lock=false -var deploy_role_arn= -out=ci.tfplan > plan.log 2>&1; then
             echo "Plan failed. Errors (values redacted):"
             grep -A6 '^Error' plan.log | sed -E 's/[0-9]{12}/<id>/g'
             exit 1

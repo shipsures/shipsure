@@ -1,5 +1,8 @@
 # The role CI uses to create, update and destroy an environment's platform
 # layers (decision 0025), and the boundary that caps every role it creates.
+# Since decision 0029 both environments share one account, so the role is
+# assumed straight from GitHub's OIDC token and names everything after its
+# environment; it may not change resources tagged for another environment.
 #
 # Two limits stop the deploy role from escalating its own access (TM-034):
 # - It can create IAM roles only under the path /shipsure-runtime/, and only
@@ -22,11 +25,11 @@ locals {
   env       = var.environment
   prefix    = "shipsure-${var.environment}"
 
-  runtime_role_path = "/shipsure-runtime/"
+  runtime_role_path = "/shipsure-runtime/${var.environment}/"
   runtime_roles_arn = "arn:${local.partition}:iam::${local.account}:role${local.runtime_role_path}*"
-  boundary_name     = "shipsure-runtime-boundary"
+  boundary_name     = "shipsure-${var.environment}-runtime-boundary"
   boundary_arn      = "arn:${local.partition}:iam::${local.account}:policy/${local.boundary_name}"
-  deploy_role_name  = "shipsure-ci-deploy"
+  deploy_role_name  = "shipsure-ci-deploy-${var.environment}"
 }
 
 # --- Boundary for runtime roles (ECS tasks and task execution) -------------
@@ -49,8 +52,7 @@ data "aws_iam_policy_document" "runtime_boundary" {
       "ecr:BatchGetImage",
       "ecr:GetDownloadUrlForLayer",
     ]
-    # Images live in cp-dev and are promoted by digest; each repository's
-    # policy says which accounts may pull.
+    # Images live in the dev registry and are promoted by digest.
     resources = ["arn:${local.partition}:ecr:${local.region}:*:repository/shipsure-*"]
   }
 
@@ -118,10 +120,20 @@ resource "aws_iam_policy" "runtime_boundary" {
 
 data "aws_iam_policy_document" "trust" {
   statement {
-    actions = ["sts:AssumeRole", "sts:TagSession"]
+    actions = ["sts:AssumeRoleWithWebIdentity"]
     principals {
-      type        = "AWS"
-      identifiers = [var.trusted_principal_arn]
+      type        = "Federated"
+      identifiers = [var.oidc_provider_arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = [var.oidc_subject]
     }
   }
 }
@@ -131,6 +143,7 @@ resource "aws_iam_role" "deploy" {
   description          = "Creates, updates and destroys the ${local.env} platform layers from CI (decision 0025)."
   assume_role_policy   = data.aws_iam_policy_document.trust.json
   max_session_duration = 3600
+  permissions_boundary = var.ci_boundary_arn
 }
 
 data "aws_iam_policy_document" "deploy" {
@@ -138,7 +151,7 @@ data "aws_iam_policy_document" "deploy" {
   #checkov:skip=CKV_AWS_108:s3:GetObject is limited to this environment's buckets
   #checkov:skip=CKV_AWS_109:Permission changes are limited to roles under /shipsure-runtime/ that carry the runtime boundary
   #checkov:skip=CKV_AWS_110:Escalation is blocked by the required boundary and the deny statements below
-  #checkov:skip=CKV_AWS_111:Write actions on managed services are needed to create and destroy the platform layers; the SCP region guardrail and the deny statements limit them
+  #checkov:skip=CKV_AWS_111:Write actions on managed services are needed to create and destroy the platform layers; the CI boundary (region, guardrails) and the deny statements limit them
   #checkov:skip=CKV_AWS_356:Managed-service resources get generated ids, so their ARNs are not known in advance
   #checkov:skip=CKV2_AWS_40:Full access to the listed managed services is the purpose of this role; IAM is limited separately
 
@@ -161,6 +174,29 @@ data "aws_iam_policy_document" "deploy" {
       "tag:GetResources",
     ]
     resources = ["*"]
+  }
+
+  statement {
+    sid       = "ThisEnvironmentsState"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["${var.state_bucket_arn}/platform/${local.env}/*"]
+  }
+
+  statement {
+    sid       = "ListThisEnvironmentsState"
+    actions   = ["s3:ListBucket"]
+    resources = [var.state_bucket_arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["platform/${local.env}/*"]
+    }
+  }
+
+  statement {
+    sid       = "StateKey"
+    actions   = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"]
+    resources = [var.state_kms_key_arn]
   }
 
   statement {
@@ -265,10 +301,79 @@ data "aws_iam_policy_document" "deploy" {
       "iam:PutRolePermissionsBoundary",
     ]
     resources = [
-      local.boundary_arn,
-      "arn:${local.partition}:iam::${local.account}:role/${local.deploy_role_name}",
-      "arn:${local.partition}:iam::${local.account}:role/shipsure-ci-plan-readonly",
+      "arn:${local.partition}:iam::${local.account}:policy/shipsure-*-runtime-boundary",
+      "arn:${local.partition}:iam::${local.account}:policy/shipsure-ci-boundary",
+      "arn:${local.partition}:iam::${local.account}:role/shipsure-ci-*",
+      "arn:${local.partition}:iam::${local.account}:role/shipsure-readonly",
     ]
+  }
+
+  # One account holds both environments and the shared foundations. Where a
+  # service supports resource tags in conditions, the role may not change or
+  # delete anything tagged for another environment or as shared. Resources
+  # without the tag are not covered by this statement; the names it may
+  # create (shipsure-<environment>-...) and the boundary above limit those.
+  statement {
+    sid    = "NeverTouchAnotherEnvironment"
+    effect = "Deny"
+    actions = [
+      "ec2:Delete*",
+      "ec2:Modify*",
+      "ec2:Terminate*",
+      "ec2:Revoke*",
+      "ec2:Authorize*",
+      "ec2:Disassociate*",
+      "ec2:Replace*",
+      "elasticloadbalancing:Delete*",
+      "elasticloadbalancing:Modify*",
+      "elasticloadbalancing:Set*",
+      "elasticloadbalancing:Remove*",
+      "ecs:Delete*",
+      "ecs:Update*",
+      "ecs:Stop*",
+      "ecs:Deregister*",
+      "ecr:Delete*",
+      "ecr:Put*",
+      "ecr:Set*",
+      "rds:Delete*",
+      "rds:Modify*",
+      "rds:Stop*",
+      "rds:Reboot*",
+      "cloudfront:Delete*",
+      "cloudfront:Update*",
+      "wafv2:Delete*",
+      "wafv2:Update*",
+      "cognito-idp:Delete*",
+      "cognito-idp:Update*",
+      "cognito-idp:Admin*",
+      "sqs:DeleteQueue",
+      "sqs:SetQueueAttributes",
+      "sqs:PurgeQueue",
+      "kms:ScheduleKeyDeletion",
+      "kms:DisableKey",
+      "kms:PutKeyPolicy",
+      "kms:Decrypt",
+      "kms:Encrypt",
+      "kms:GenerateDataKey*",
+      "secretsmanager:DeleteSecret",
+      "secretsmanager:PutSecretValue",
+      "secretsmanager:UpdateSecret",
+      "logs:DeleteLogGroup",
+      "logs:PutRetentionPolicy",
+      "cloudwatch:DeleteAlarms",
+    ]
+    # The state key is shared and must stay usable for the state.
+    not_resources = [var.state_kms_key_arn]
+    condition {
+      test     = "Null"
+      variable = "aws:ResourceTag/environment"
+      values   = ["false"]
+    }
+    condition {
+      test     = "StringNotEquals"
+      variable = "aws:ResourceTag/environment"
+      values   = [local.env]
+    }
   }
 
   statement {

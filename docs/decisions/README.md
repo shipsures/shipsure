@@ -65,7 +65,8 @@ Each option and why it was not chosen.
 | [0026](0026-temporary-cloudfront-address.md) | Temporary CloudFront address until the domain is bought | Accepted (temporary) |
 | [0027](0027-sessions-held-by-the-api.md) | Sign-in sessions are held by the API | Accepted |
 | [0028](0028-image-signing-cosign.md) | Container images are signed with Sigstore cosign (keyless) | Accepted |
-| [0029](0029-demo-build-one-free-account.md) | Build the demo in one AWS account on the Free plan, without an organisation of our own | Proposed |
+| [0029](0029-demo-build-one-free-account.md) | Build the demo in one AWS account on the Free plan, without an organisation of our own | Accepted (PR #32) |
+| [0030](0030-account-limited-to-eu-north-1.md) | The account can create nothing outside eu-north-1: alerts from the trail log, WAF on the load balancer | Proposed |
 
 ## Open owner decisions
 
@@ -94,6 +95,6 @@ This is the live status of every owner decision. Keep it here only. Numbers foll
 | 19 | GitHub organisation | Resolved | `shipsures`, public repository `shipsure` ([0011](0011-owner-answers-phase-0.md), [0016](0016-public-repository.md)) | — |
 | 20 | Public or paid-private platform repository | Open | Public for now; revisit | Phase 4 |
 | 21 | Token budget for spikes and the eval suite | Open (deferred by owner) | Set before spike S1 | Phase 0 (M0.6) |
-| 22 | AWS account model for the demo | Proposed | One account on the Free plan, no organisation of our own ([0029](0029-demo-build-one-free-account.md)) | Before the new account is set up |
+| 22 | AWS account model for the demo | Resolved | One account on the Free plan, no organisation of our own ([0029](0029-demo-build-one-free-account.md)) | Before the new account is set up |
 | 23 | Upgrade the Free plan account or let it close | Open | Decide about five months after sign-up, or when credits fall below USD 25 ([0029](0029-demo-build-one-free-account.md)) | Free plan month 5 |
 | 24 | Return to a multi-account organisation | Open | Required before customer code, real customer data or production on AWS ([0029](0029-demo-build-one-free-account.md), [0008](0008-aws-account-structure.md)) | Before Phase 2 |
