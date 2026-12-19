@@ -22,3 +22,8 @@ output "services" {
   description = "ECS services."
   value       = module.runtime.services
 }
+
+output "expires_at" {
+  description = "When the reaper destroys this runtime (decision 0025)."
+  value       = var.expires_at
+}

@@ -1,0 +1,41 @@
+# Temporary environments: deploy, check, destroy
+
+Dev and staging run only when needed (decision 0025). The base layer (data, image registry, user pool) stays; the runtime layer (network, load balancer, CloudFront, database, containers) is created for a run and destroyed afterwards. It costs about USD 0.21 an hour while it exists.
+
+## Deploy
+
+GitHub → Actions → **deploy** → Run workflow (branch `main` only):
+
+- `environment`: `staging` or `dev`.
+- `keep_hours`: `0` destroys the environment as soon as the checks finish; `1`–`8` keeps it for that many hours so you can use it. The reaper then destroys it.
+
+The run builds the three images once, scans them (fails on high or critical), pushes them to the cp-dev registry, signs them by digest (decision 0028), verifies the signatures, applies the runtime layer with those digests, runs the database migration task, waits for stable services and runs `scripts/smoke-test.sh` against the public address. The address is in the run summary.
+
+A failed or cancelled run is always destroyed.
+
+## Destroy now
+
+Run **reaper** by hand after the expiry, or run **deploy** with `keep_hours = 0` (it ends by destroying). The reaper runs at :17 and :47 every hour and destroys any runtime layer past its `expires_at`; a runtime whose expiry cannot be read is treated as expired.
+
+## When a step fails
+
+| Step | What to check |
+| --- | --- |
+| Scan | The grype table in the log names the package. Update the base image or dependency; never ignore a high finding without an owner-approved decision note. |
+| Verify image signatures | The image was not signed by `deploy.yml` on `main`, or Sigstore was unavailable. Never skip the check; re-run once Sigstore is back. |
+| Plan and apply | The error is printed with account ids replaced by `<id>`. The destroy job cleans up what was created. |
+| Migrate the database | CloudWatch log group `/shipsure/<env>/migrate`. |
+| Wait for stable services | ECS console → cluster → service events; log groups `/shipsure/<env>/api`, `/worker`, `/web`. The circuit breaker rolls back a failing deployment. |
+| Smoke test | Each `FAIL` line names what it proves. |
+
+## Settings
+
+The workflows read these GitHub **environment** secrets (`dev`, `staging`); values never appear in the repository (decision 0016):
+
+| Secret | Holds |
+| --- | --- |
+| `AWS_CI_DEPLOY_ROLE_ARN` | Management-account deploy role for the environment (state access) |
+| `AWS_ACCOUNT_DEPLOY_ROLE_ARN` | Deploy role in the environment's account (ECR, ECS) |
+| `RUNTIME_TFVARS` | `infra/platform/runtime/<env>.tfvars` (see `runtime.example.tfvars`) |
+| `RUNTIME_BACKEND_HCL` | Backend settings with key `platform/<env>/runtime/terraform.tfstate` |
+| `IMAGE_REGISTRY` | The cp-dev ECR registry host |

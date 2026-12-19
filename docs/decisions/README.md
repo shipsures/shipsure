@@ -64,6 +64,7 @@ Each option and why it was not chosen.
 | [0025](0025-thin-slice-cheap-environments.md) | Thin slice on cheap temporary environments (M0.8) | Accepted (domain deferred) |
 | [0026](0026-temporary-cloudfront-address.md) | Temporary CloudFront address until the domain is bought | Accepted (temporary) |
 | [0027](0027-sessions-held-by-the-api.md) | Sign-in sessions are held by the API | Accepted |
+| [0028](0028-image-signing-cosign.md) | Container images are signed with Sigstore cosign (keyless) | Accepted |
 
 ## Open owner decisions
 

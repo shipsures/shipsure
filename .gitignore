@@ -3,6 +3,7 @@
 .env
 .env.*
 *.auto.tfvars
+*.auto.tfvars.json
 *.tfvars
 !*.example.tfvars
 .terraform/
