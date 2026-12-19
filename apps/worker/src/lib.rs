@@ -70,6 +70,24 @@ pub async fn relay_once(pool: &PgPool, queue: &impl Queue) -> Result<usize, Work
     Ok(rows.len())
 }
 
+/// Queue one `ping` through the outbox, as the deploy check does
+/// (`shipsure-worker ping`): the relay sends it, the consumer handles it and
+/// logs `ping handled` with the returned id.
+///
+/// # Errors
+/// If the outbox insert or the commit fails.
+pub async fn queue_ping(pool: &PgPool) -> Result<Uuid, WorkerError> {
+    let mut tx = pool.begin().await.map_err(db)?;
+    let id = outbox::enqueue(
+        &mut tx,
+        "ping",
+        &serde_json::json!({ "source": "deploy-check" }),
+    )
+    .await?;
+    tx.commit().await.map_err(db)?;
+    Ok(id)
+}
+
 /// Handles one message's effects inside the consumer's transaction.
 pub trait Handler: Send + Sync {
     /// Handle `envelope`. Return an error to retry later.

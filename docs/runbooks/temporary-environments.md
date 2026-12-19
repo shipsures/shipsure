@@ -9,7 +9,7 @@ GitHub → Actions → **deploy** → Run workflow (branch `main` only):
 - `environment`: `staging` or `dev`.
 - `keep_hours`: `0` destroys the environment as soon as the checks finish; `1`–`8` keeps it for that many hours so you can use it. The reaper then destroys it.
 
-The run builds the three images once, scans them (fails on high or critical), pushes them to the cp-dev registry, signs them by digest (decision 0028), verifies the signatures, applies the runtime layer with those digests, runs the database migration task, waits for stable services and runs `scripts/smoke-test.sh` against the public address. The address is in the run summary.
+The run builds the three images once, scans them (fails on high or critical), pushes them to the cp-dev registry, signs them by digest (decision 0028), verifies the signatures, applies the runtime layer with those digests, runs the database migration task, waits for stable services, runs `scripts/smoke-test.sh` against the public address, sends a ping through the queue, runs the Playwright sign-in test with a temporary test user, and deploys a deliberately broken api revision to prove the automatic rollback. The address is in the run summary.
 
 A failed or cancelled run is always destroyed.
 
@@ -27,6 +27,9 @@ Run **reaper** by hand after the expiry, or run **deploy** with `keep_hours = 0`
 | Migrate the database | CloudWatch log group `/shipsure/<env>/migrate`. |
 | Wait for stable services | ECS console → cluster → service events; log groups `/shipsure/<env>/api`, `/worker`, `/web`. The circuit breaker rolls back a failing deployment. |
 | Smoke test | Each `FAIL` line names what it proves. |
+| Queue round trip | Log group `/shipsure/<env>/worker`: the ping task's stream has `ping queued`; the service's streams should show `ping handled` with the same id. Check the queue and the dead-letter queue. |
+| Sign-in test | The Playwright output names the failed expectation. The test user is deleted even when the test fails. |
+| Rollback drill | ECS service `api` events. The broken revision is deregistered when the drill ends. |
 
 ## Settings
 

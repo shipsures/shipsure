@@ -56,7 +56,7 @@ resource "aws_route" "private_egress" {
 
 resource "aws_security_group" "alb" {
   name        = "${local.prefix}-alb"
-  description = "Internal load balancer: HTTP from CloudFront's VPC origin and from the web tasks"
+  description = "Internal load balancer: HTTP from the CloudFront VPC origin and from the web tasks"
   vpc_id      = data.aws_vpc.this.id
 }
 

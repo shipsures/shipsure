@@ -8,7 +8,7 @@ use std::{env, sync::Arc, time::Duration};
 use actix_web::{App, HttpResponse, HttpServer, web};
 use shipsure_db::{PgPool, PoolConfig, lazy_pool};
 use shipsure_providers_aws::SqsQueue;
-use shipsure_worker::{ThinSliceHandler, consume_once, relay_once};
+use shipsure_worker::{ThinSliceHandler, consume_once, queue_ping, relay_once};
 use tokio::sync::watch;
 
 #[derive(Debug, thiserror::Error)]
@@ -23,6 +23,8 @@ enum StartupError {
     Db(#[from] shipsure_db::DbError),
     #[error("server error")]
     Io(#[from] std::io::Error),
+    #[error("cannot queue a ping: {0}")]
+    Ping(String),
     #[error("unhealthy: {0}")]
     Probe(#[from] shipsure_telemetry::probe::ProbeError),
 }
@@ -115,6 +117,15 @@ async fn main() -> Result<(), StartupError> {
             shipsure_db::set_app_role_password(&pool, &password).await?;
             tracing::info!(role = shipsure_db::APP_ROLE, "application role can sign in");
         }
+        return Ok(());
+    }
+    // `shipsure-worker ping`: a one-off task the deploy check runs. It queues
+    // one ping through the outbox; the running worker relays and handles it.
+    if env::args().nth(1).as_deref() == Some("ping") {
+        let id = queue_ping(&pool)
+            .await
+            .map_err(|e| StartupError::Ping(e.to_string()))?;
+        tracing::info!(message_id = %id, "ping queued");
         return Ok(());
     }
     let queue = Arc::new(SqsQueue::from_env(var("QUEUE_URL")?).await);

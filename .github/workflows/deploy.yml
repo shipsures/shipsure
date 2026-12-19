@@ -3,7 +3,8 @@
 #   images   build once, scan, push to the cp-dev registry, sign by digest
 #   deploy   verify the signatures, create or update the runtime layer with
 #            those digests, migrate the database, wait for stable services,
-#            smoke test through the public address
+#            smoke test through the public address, queue round trip,
+#            Playwright sign-in test, rollback drill
 #   destroy  tear the runtime layer down again unless asked to keep it; a
 #            failed or cancelled run is always torn down
 #
@@ -131,7 +132,7 @@ jobs:
     needs: images
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
-    timeout-minutes: 55 # the CI roles' sessions last one hour
+    timeout-minutes: 90 # roles are assumed afresh before long steps (one-hour sessions)
     permissions:
       contents: read
       id-token: write
@@ -145,7 +146,7 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: opentofu cosign
+          install_args: opentofu cosign node pnpm
           env: false
       - name: Write settings and mask account ids
         env:
@@ -228,6 +229,41 @@ jobs:
           url="$(jq -r .public_url.value outputs.json)"
           echo "### ${url}" >> "$GITHUB_STEP_SUMMARY"
           bash ../../../scripts/smoke-test.sh "$url" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Queue round trip
+        run: bash ../../../scripts/runtime-ping-check.sh outputs.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Install the browser tests
+        working-directory: .
+        run: |
+          pnpm install --frozen-lockfile --filter @shipsure/web... > /dev/null
+          pnpm --filter @shipsure/web exec playwright install --with-deps chromium > /dev/null
+      - name: Create the test user
+        id: user
+        run: bash ../../../scripts/e2e-user.sh create "$(jq -r .user_pool_id.value outputs.json)"
+      - name: Sign-in test (Playwright)
+        run: |
+          export E2E_BASE_URL="$(jq -r .public_url.value outputs.json)"
+          pnpm --filter @shipsure/web e2e
+      - name: Delete the test user
+        if: always() && steps.user.outcome != 'skipped'
+        run: bash ../../../scripts/e2e-user.sh delete "$(jq -r .user_pool_id.value outputs.json)"
+      - name: Assume the deploy role (management account) for the drill
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - name: Assume the deploy role (environment account) for the drill
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ACCOUNT_DEPLOY_ROLE_ARN }}
+          role-chaining: true
+          role-skip-session-tagging: true
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - name: Rollback drill (broken api revision)
+        run: bash ../../../scripts/runtime-rollback-drill.sh outputs.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Smoke test after the rollback
+        run: bash ../../../scripts/smoke-test.sh "$(jq -r .public_url.value outputs.json)"
 
   destroy:
     needs: [images, deploy]

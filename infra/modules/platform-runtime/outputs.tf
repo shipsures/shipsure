@@ -25,3 +25,8 @@ output "services" {
   description = "ECS service names."
   value       = [for s in aws_ecs_service.this : s.name]
 }
+
+output "user_pool_id" {
+  description = "The environment's Cognito user pool (for the deploy check's test user)."
+  value       = var.base.user_pool_id
+}
