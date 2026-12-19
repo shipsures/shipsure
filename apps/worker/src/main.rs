@@ -25,6 +25,8 @@ enum StartupError {
     Io(#[from] std::io::Error),
     #[error("cannot queue a ping: {0}")]
     Ping(String),
+    #[error("restore check failed: {0}")]
+    Restore(String),
     #[error("unhealthy: {0}")]
     Probe(#[from] shipsure_telemetry::probe::ProbeError),
 }
@@ -127,6 +129,19 @@ async fn main() -> Result<(), StartupError> {
             .map_err(|e| StartupError::Ping(e.to_string()))?;
         tracing::info!(message_id = %id, "ping queued");
         return Ok(());
+    }
+    // `shipsure-worker restore-check`: a one-off task the restore drill runs
+    // against a restored copy (DB_HOST overridden). Fails unless the copy has
+    // every migration and the data written before the restore point.
+    if env::args().nth(1).as_deref() == Some("restore-check") {
+        let report = shipsure_db::restore_report(&pool).await?;
+        tracing::info!(
+            migrations_expected = report.migrations_expected,
+            migrations_applied = report.migrations_applied,
+            processed_messages = report.processed_messages,
+            "restored copy read"
+        );
+        return report.verdict().map_err(StartupError::Restore);
     }
     let queue = Arc::new(SqsQueue::from_env(var("QUEUE_URL")?).await);
     let bind: String = var_or("HEALTH_BIND_ADDR", "0.0.0.0:8081".to_owned())?;

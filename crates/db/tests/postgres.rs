@@ -197,3 +197,39 @@ async fn migrations_refuse_an_over_privileged_app_role() {
         "unexpected error: {err:?}"
     );
 }
+
+#[tokio::test]
+async fn restore_report_sees_migrations_and_handled_messages() {
+    let db = TestDatabase::start().expect("database");
+    let pool = lazy_pool(&config(db.url.clone())).expect("pool");
+    migrate(&pool).await.expect("migrate");
+    let empty = shipsure_db::restore_report(&pool).await.expect("report");
+    assert_eq!(empty.migrations_applied, empty.migrations_expected);
+    assert!(empty.migrations_expected >= 3);
+    assert!(
+        empty.verdict().is_err(),
+        "a copy without data is not a usable restore"
+    );
+
+    sqlx::query(
+        "INSERT INTO processed_messages (message_id, topic) VALUES (gen_random_uuid(), 'ping')",
+    )
+    .execute(&pool)
+    .await
+    .expect("insert");
+    let report = shipsure_db::restore_report(&pool).await.expect("report");
+    assert_eq!(report.processed_messages, 1);
+    assert_eq!(report.verdict(), Ok(()));
+
+    sqlx::query(
+        "DELETE FROM _sqlx_migrations WHERE version = (SELECT max(version) FROM _sqlx_migrations)",
+    )
+    .execute(&pool)
+    .await
+    .expect("drop one migration record");
+    let partial = shipsure_db::restore_report(&pool).await.expect("report");
+    assert!(
+        partial.verdict().is_err(),
+        "a copy missing a migration is refused"
+    );
+}

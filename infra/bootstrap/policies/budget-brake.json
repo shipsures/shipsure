@@ -14,7 +14,11 @@
         "elasticloadbalancing:CreateLoadBalancer",
         "rds:CreateDBCluster",
         "rds:CreateDBInstance",
-        "rds:RestoreDBInstanceFromDBSnapshot"
+        "rds:RestoreDBClusterFromSnapshot",
+        "rds:RestoreDBClusterToPointInTime",
+        "rds:RestoreDBInstanceFromDBSnapshot",
+        "rds:RestoreDBInstanceFromS3",
+        "rds:RestoreDBInstanceToPointInTime"
       ],
       "Resource": "*"
     }
