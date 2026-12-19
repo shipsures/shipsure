@@ -26,7 +26,13 @@ Sources: AWS Account Management guide, "Supported AWS services for Sign up for A
 ### One account, no organisation
 
 - The owner signs up for a **new AWS account on the Free account plan** (done 2026-12-19, see below). Nobody creates or joins an organisation, sets up Control Tower, or upgrades the plan without the owner's decision.
-- **dev** and **staging** both live in this one account. Each is a separate OpenTofu state, with resources named `shipsure-<env>-…`. Each environment has its own deploy role, and that role can reach only resources with that environment's name prefix and `environment` tag. Isolation between the two environments comes from IAM and the network, not from separate accounts. That is acceptable only because neither environment ever holds real customer data.
+- **dev** and **staging** both live in this one account. Each is a separate OpenTofu state, with resources named `shipsure-<env>-…` and tagged `environment = <env>`. Each environment has its own deploy role, which:
+  - reads and writes only its own state;
+  - creates roles only under `/shipsure-runtime/<env>/`, each carrying that environment's boundary;
+  - reads only its own platform secrets;
+  - is denied any change to a resource tagged for the other environment or as `shared`, wherever the AWS service supports tag conditions.
+
+  Isolation between the two environments therefore comes from IAM and the network, not from separate accounts. Resources a service cannot tag-check stay reachable by both deploy roles. That is acceptable only because neither environment ever holds real customer data.
 - The region stays `eu-north-1` (decision 0014). The exception is the CloudFront-scoped WAF web ACL, which AWS requires in `us-east-1`.
 
 ### People and CI
