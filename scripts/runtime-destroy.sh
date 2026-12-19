@@ -5,7 +5,7 @@
 set -euo pipefail
 
 tofu init -input=false -no-color -backend-config=backend.hcl > /dev/null
-resources="$(tofu state list)" # fails closed if the state cannot be read
+resources="$(bash "$(dirname "$0")/runtime-state-list.sh")" # fails closed if the state cannot be read
 if [ -z "$resources" ]; then
   echo "nothing to destroy"
   exit 0
