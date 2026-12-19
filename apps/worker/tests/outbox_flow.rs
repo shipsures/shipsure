@@ -8,7 +8,8 @@ use serde_json::json;
 use shipsure_db::{PgPool, PoolConfig, lazy_pool, migrate, outbox, testing::TestDatabase};
 use shipsure_providers::queue::memory::MemoryQueue;
 use shipsure_worker::{
-    Consumed, Envelope, Handler, ThinSliceHandler, WorkerError, consume_once, relay_once,
+    Consumed, Envelope, Handler, ThinSliceHandler, WorkerError, consume_once, queue_ping,
+    relay_once,
 };
 
 const NO_WAIT: Duration = Duration::ZERO;
@@ -189,4 +190,29 @@ async fn unknown_topics_are_not_silently_dropped() {
         .expect("consume");
     assert_eq!(result.failed, 1);
     assert_eq!(queue.in_flight(), 1);
+}
+
+#[tokio::test]
+async fn a_queued_ping_travels_outbox_to_queue_to_consumer() {
+    let db = TestDatabase::start().expect("db");
+    let pool = pool(&db).await;
+    let queue = MemoryQueue::default();
+
+    let id = queue_ping(&pool).await.expect("queue ping");
+    assert_eq!(relay_once(&pool, &queue).await.expect("relay"), 1);
+    let consumed = consume_once(&pool, &queue, &ThinSliceHandler, NO_WAIT)
+        .await
+        .expect("consume");
+    assert_eq!(consumed.handled, 1);
+    let processed: i64 = shipsure_db::sqlx::query_scalar(
+        "SELECT count(*) FROM processed_messages WHERE message_id = $1 AND topic = 'ping'",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .expect("processed");
+    assert_eq!(
+        processed, 1,
+        "the ping is recorded as processed exactly once"
+    );
 }

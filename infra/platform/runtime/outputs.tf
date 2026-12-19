@@ -27,3 +27,8 @@ output "expires_at" {
   description = "When the reaper destroys this runtime (decision 0025)."
   value       = var.expires_at
 }
+
+output "user_pool_id" {
+  description = "Cognito user pool for the deploy check's test user."
+  value       = module.runtime.user_pool_id
+}
