@@ -190,6 +190,8 @@ locals {
       portMappings = [{ containerPort = 3000, protocol = "tcp" }]
       environment = [
         { name = "API_INTERNAL_URL", value = "http://${aws_lb.this.dns_name}" },
+        # Allowed as a form-action target so sign-out can reach Cognito's /logout.
+        { name = "COGNITO_DOMAIN", value = var.base.cognito_domain },
       ]
       healthCheck = { command = ["/usr/local/bin/node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval = 30, timeout = 5, retries = 3, startPeriod = 10 }
     })
