@@ -4,7 +4,7 @@ All infrastructure is OpenTofu (decision 0003). No console changes outside `docs
 
 | Folder | Contents | Arrives |
 | --- | --- | --- |
-| `bootstrap/` | Organisation guardrails: state backend, KMS keys, OIDC roles, service control policies, budgets, CloudTrail, GuardDuty, Security Hub, Config | M0.5 |
+| `bootstrap/` | Foundations of the one account (decision 0029): state backend, KMS key, OIDC roles and the CI boundary, budget and brake, CloudTrail, Config and its rules, security alerts, one VPC per environment | M0.5 |
 | `platform/` | Control-plane stacks per environment: `base` (always on) and `runtime` (temporary), decision 0025 | M0.8 |
 | `modules/` | Reusable modules, including the per-app stack | M0.5, Phase 2 |
 

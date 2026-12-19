@@ -1,31 +1,21 @@
-# Cost controls (decision 0013, docs/phases/phase-0-cost.md):
-# organisation and per-account budgets that measure real usage (credits not
-# counted), a budget action that applies the brake SCP to the Platform OU at
-# 100%, and the AWS-created anomaly monitor, imported.
+# Cost controls (decision 0029): one monthly budget of actual usage (credits
+# not counted, so the alerts show what the credits are really paying for),
+# a brake that stops the deploy roles from creating costly resources at
+# 100%, and a cost anomaly monitor.
 
-locals {
-  budget_cost_types = {
-    include_credit   = false
-    include_refund   = false
-    include_discount = true
-    include_tax      = true
-    include_support  = true
-  }
-}
-
-resource "aws_budgets_budget" "org" {
-  name         = "shipsure-org-monthly"
+resource "aws_budgets_budget" "monthly" {
+  name         = "shipsure-monthly"
   budget_type  = "COST"
   limit_amount = format("%.1f", var.monthly_budget_usd)
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
 
   cost_types {
-    include_credit   = local.budget_cost_types.include_credit
-    include_refund   = local.budget_cost_types.include_refund
-    include_discount = local.budget_cost_types.include_discount
-    include_tax      = local.budget_cost_types.include_tax
-    include_support  = local.budget_cost_types.include_support
+    include_credit   = false
+    include_refund   = false
+    include_discount = true
+    include_tax      = true
+    include_support  = true
   }
 
   dynamic "notification" {
@@ -48,41 +38,17 @@ resource "aws_budgets_budget" "org" {
   }
 }
 
-resource "aws_budgets_budget" "account" {
-  for_each = var.account_budgets_usd
+# --- Budget brake -----------------------------------------------------------
+# Without an organisation there is no SCP to apply (decision 0029). At 100%
+# AWS Budgets attaches this deny policy to every deploy role. Lifting it:
+# detach shipsure-budget-brake from the roles in IAM once the cause is
+# understood, and note it in CURRENT_MILESTONE.md.
 
-  name         = "shipsure-${replace(each.key, "_", "-")}-monthly"
-  budget_type  = "COST"
-  limit_amount = format("%.1f", each.value)
-  limit_unit   = "USD"
-  time_unit    = "MONTHLY"
-
-  cost_filter {
-    name   = "LinkedAccount"
-    values = [var.account_ids[each.key]]
-  }
-
-  cost_types {
-    include_credit   = local.budget_cost_types.include_credit
-    include_refund   = local.budget_cost_types.include_refund
-    include_discount = local.budget_cost_types.include_discount
-    include_tax      = local.budget_cost_types.include_tax
-    include_support  = local.budget_cost_types.include_support
-  }
-
-  dynamic "notification" {
-    for_each = [80, 100]
-    content {
-      comparison_operator        = "GREATER_THAN"
-      threshold                  = notification.value
-      threshold_type             = "PERCENTAGE"
-      notification_type          = "ACTUAL"
-      subscriber_email_addresses = [var.alert_email]
-    }
-  }
+resource "aws_iam_policy" "budget_brake" {
+  name        = "shipsure-budget-brake"
+  description = "Attached to the deploy roles by AWS Budgets at 100% of the monthly budget."
+  policy      = file("${path.module}/policies/budget-brake.json")
 }
-
-# --- Budget brake ---------------------------------------------------------
 
 data "aws_iam_policy_document" "budget_action_trust" {
   statement {
@@ -94,26 +60,26 @@ data "aws_iam_policy_document" "budget_action_trust" {
     condition {
       test     = "StringEquals"
       variable = "aws:SourceAccount"
-      values   = [var.account_ids.management]
+      values   = [local.account]
     }
   }
 }
 
 data "aws_iam_policy_document" "budget_action" {
   statement {
-    actions   = ["organizations:AttachPolicy", "organizations:DetachPolicy"]
-    resources = [aws_organizations_policy.budget_brake.arn, local.ou["Platform"].arn]
-  }
-
-  statement {
-    actions   = ["organizations:DescribePolicy", "organizations:ListTargetsForPolicy", "organizations:DescribeOrganizationalUnit"]
-    resources = [aws_organizations_policy.budget_brake.arn, local.ou["Platform"].arn]
+    actions   = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
+    resources = [for r in module.deploy_role : r.role_arn]
+    condition {
+      test     = "ArnEquals"
+      variable = "iam:PolicyARN"
+      values   = [aws_iam_policy.budget_brake.arn]
+    }
   }
 }
 
 resource "aws_iam_role" "budget_action" {
-  name               = "shipsure-budget-brake"
-  description        = "Lets AWS Budgets attach the budget-brake SCP to the Platform OU."
+  name               = "shipsure-budget-action"
+  description        = "Lets AWS Budgets attach the budget brake to the deploy roles."
   assume_role_policy = data.aws_iam_policy_document.budget_action_trust.json
 }
 
@@ -124,8 +90,8 @@ resource "aws_iam_role_policy" "budget_action" {
 }
 
 resource "aws_budgets_budget_action" "brake" {
-  budget_name        = aws_budgets_budget.org.name
-  action_type        = "APPLY_SCP_POLICY"
+  budget_name        = aws_budgets_budget.monthly.name
+  action_type        = "APPLY_IAM_POLICY"
   approval_model     = "AUTOMATIC"
   notification_type  = "ACTUAL"
   execution_role_arn = aws_iam_role.budget_action.arn
@@ -136,9 +102,9 @@ resource "aws_budgets_budget_action" "brake" {
   }
 
   definition {
-    scp_action_definition {
-      policy_id  = aws_organizations_policy.budget_brake.id
-      target_ids = [local.ou["Platform"].id]
+    iam_action_definition {
+      policy_arn = aws_iam_policy.budget_brake.arn
+      roles      = [for r in module.deploy_role : split("/", r.role_arn)[1]]
     }
   }
 
@@ -148,26 +114,16 @@ resource "aws_budgets_budget_action" "brake" {
   }
 }
 
-# --- Cost Anomaly Detection (created by AWS, imported) ---------------------
-
-import {
-  to = aws_ce_anomaly_monitor.services
-  id = var.anomaly_monitor_arn
-}
+# --- Cost Anomaly Detection ---------------------------------------------------
 
 resource "aws_ce_anomaly_monitor" "services" {
-  name              = "Default-Services-Monitor"
+  name              = "shipsure-services"
   monitor_type      = "DIMENSIONAL"
   monitor_dimension = "SERVICE"
 }
 
-import {
-  to = aws_ce_anomaly_subscription.owner
-  id = var.anomaly_subscription_arn
-}
-
 resource "aws_ce_anomaly_subscription" "owner" {
-  name             = "Default-Services-Subscription"
+  name             = "shipsure-owner"
   frequency        = "DAILY"
   monitor_arn_list = [aws_ce_anomaly_monitor.services.arn]
 

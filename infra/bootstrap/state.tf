@@ -1,8 +1,11 @@
 # Remote state for every stack (docs/BRIEF.md §2 Infrastructure code):
 # S3 with versioning, KMS encryption, TLS-only access and native locking.
 
+# One key for the state and the logs (decision 0029: one account, keys kept
+# to three to fit the budget). People and CI reach it through IAM; the
+# CloudTrail and Config statements are scoped to this account and trail.
 data "aws_iam_policy_document" "state_key" {
-  #checkov:skip=CKV_AWS_109:Key policy: "*" is the key itself; access is granted to the account root and delegated through IAM
+  #checkov:skip=CKV_AWS_109:Key policy: "*" is the key itself; access is granted to the account root and delegated through IAM, services are scoped by SourceArn/SourceAccount
   #checkov:skip=CKV_AWS_111:Key policy: "*" is the key itself
   #checkov:skip=CKV_AWS_356:Key policy: "*" is the key itself
   statement {
@@ -11,13 +14,84 @@ data "aws_iam_policy_document" "state_key" {
     resources = ["*"]
     principals {
       type        = "AWS"
-      identifiers = ["arn:aws:iam::${var.account_ids.management}:root"]
+      identifiers = ["arn:${local.partition}:iam::${local.account}:root"]
+    }
+  }
+
+  statement {
+    sid       = "CloudTrailEncrypt"
+    actions   = ["kms:GenerateDataKey*"]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudtrail.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceArn"
+      values   = [local.trail_arn]
+    }
+    condition {
+      test     = "StringLike"
+      variable = "kms:EncryptionContext:aws:cloudtrail:arn"
+      values   = ["arn:${local.partition}:cloudtrail:*:${local.account}:trail/*"]
+    }
+  }
+
+  statement {
+    sid       = "CloudTrailDescribeKey"
+    actions   = ["kms:DescribeKey"]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudtrail.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid       = "ConfigDelivery"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["config.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account]
+    }
+  }
+  # AWS Config delivers through its service-linked role, which may not exist
+  # yet when the key is created, so it is matched by ARN pattern.
+  statement {
+    sid       = "ConfigServiceLinkedRoleDelivery"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:PrincipalAccount"
+      values   = [local.account]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:PrincipalArn"
+      values   = ["arn:${local.partition}:iam::${local.account}:role/aws-service-role/config.amazonaws.com/AWSServiceRoleForConfig"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["s3.${var.region}.amazonaws.com"]
     }
   }
 }
 
 resource "aws_kms_key" "state" {
-  description             = "Encrypts OpenTofu state."
+  description             = "Encrypts OpenTofu state, the CloudTrail trail and AWS Config history."
   enable_key_rotation     = true
   deletion_window_in_days = 30
   policy                  = data.aws_iam_policy_document.state_key.json
@@ -29,7 +103,7 @@ resource "aws_kms_alias" "state" {
 }
 
 resource "aws_s3_bucket" "state" {
-  #checkov:skip=CKV_AWS_18:Access logs cannot target the SSE-KMS log bucket; state access is recorded by the organisation trail (management events)
+  #checkov:skip=CKV_AWS_18:Access logs cannot target the SSE-KMS log bucket; state access is recorded by the account trail (management events)
   #checkov:skip=CKV_AWS_144:No cross-Region replication: data stays in eu-north-1 (decision 0014); versioning protects against loss
   #checkov:skip=CKV2_AWS_62:No consumer for bucket event notifications
   bucket = local.state_bucket_name

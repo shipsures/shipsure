@@ -34,6 +34,6 @@ output "cognito_domain" {
 }
 
 output "image_repository_urls" {
-  description = "ECR repository URLs by service (cp-dev only)."
+  description = "ECR repository URLs by service (dev only)."
   value       = { for k, r in aws_ecr_repository.service : k => r.repository_url }
 }

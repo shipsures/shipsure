@@ -1,6 +1,6 @@
 # The one road to a running environment (hard rule 2, decisions 0025 and 0028).
 #
-#   images   build once, scan, push to the cp-dev registry, sign by digest
+#   images   build once, scan, push to the dev registry, sign by digest
 #   deploy   verify the signatures, create or update the runtime layer with
 #            those digests, migrate the database, wait for stable services,
 #            smoke test through the public address, queue round trip,
@@ -45,7 +45,7 @@ env:
 jobs:
   images:
     runs-on: ubuntu-24.04-arm # the services run on ARM64 Fargate
-    environment: dev # images live in cp-dev; staging pulls them by digest
+    environment: dev # images live in the dev registry; staging pulls them by digest
     timeout-minutes: 45
     permissions:
       contents: read
@@ -97,13 +97,6 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
-          aws-region: eu-north-1
-          mask-aws-account-id: true
-      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          role-to-assume: ${{ secrets.AWS_ACCOUNT_DEPLOY_ROLE_ARN }}
-          role-chaining: true
-          role-skip-session-tagging: true
           aws-region: eu-north-1
           mask-aws-account-id: true
       - name: Push by digest and sign
@@ -159,18 +152,10 @@ jobs:
           WORKER: ${{ needs.images.outputs.worker }}
           WEB: ${{ needs.images.outputs.web }}
         run: bash ../../../scripts/runtime-settings.sh
-      - name: Assume the deploy role (management account)
+      - name: Assume the deploy role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
-          aws-region: eu-north-1
-          mask-aws-account-id: true
-      - name: Assume the deploy role (environment account)
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          role-to-assume: ${{ secrets.AWS_ACCOUNT_DEPLOY_ROLE_ARN }}
-          role-chaining: true
-          role-skip-session-tagging: true
           aws-region: eu-north-1
           mask-aws-account-id: true
       - name: Verify image signatures
@@ -185,12 +170,6 @@ jobs:
             fi
             echo "signature ok: ${ref##*/}"
           done
-      - name: Return to the management-account role for the state
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
-          aws-region: eu-north-1
-          mask-aws-account-id: true
       - run: tofu init -input=false -no-color -backend-config=backend.hcl > /dev/null
       - name: Plan and apply
         env:
@@ -208,12 +187,10 @@ jobs:
           fi
           grep -E '^Apply complete' apply.log | tee -a "$GITHUB_STEP_SUMMARY"
           tofu output -json > outputs.json
-      - name: Assume the deploy role (environment account) again
+      - name: Assume the deploy role again (one-hour sessions)
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ secrets.AWS_ACCOUNT_DEPLOY_ROLE_ARN }}
-          role-chaining: true
-          role-skip-session-tagging: true
+          role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
           aws-region: eu-north-1
           mask-aws-account-id: true
       - name: Migrate the database
@@ -246,18 +223,10 @@ jobs:
       - name: Delete the test user
         if: always() && steps.user.outcome != 'skipped'
         run: bash ../../../scripts/e2e-user.sh delete "$(jq -r .user_pool_id.value outputs.json)"
-      - name: Assume the deploy role (management account) for the drill
+      - name: Assume the deploy role again for the drill
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
-          aws-region: eu-north-1
-          mask-aws-account-id: true
-      - name: Assume the deploy role (environment account) for the drill
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          role-to-assume: ${{ secrets.AWS_ACCOUNT_DEPLOY_ROLE_ARN }}
-          role-chaining: true
-          role-skip-session-tagging: true
           aws-region: eu-north-1
           mask-aws-account-id: true
       - name: Rollback drill (broken api revision)

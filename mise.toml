@@ -7,10 +7,11 @@ lockfile = true
 experimental = false
 
 [env]
-# Inside this project, AWS commands default to Shipsure's read-only management
-# profile (SSO, short-lived), never to other profiles on the machine.
-# Writes always name an explicit admin profile or run from the pipeline.
-AWS_PROFILE = "shipsure-mgmt-ro"
+# Inside this project, AWS commands default to Shipsure's read-only role
+# (assumed from the `aws login` profile shipsure-demo; decision 0029), never
+# to other profiles on the machine. Writes name shipsure-demo explicitly or
+# run from the pipeline.
+AWS_PROFILE = "shipsure-readonly"
 AWS_REGION = "eu-north-1"
 # Build SQL checks from the committed query cache (crates/db/.sqlx).
 SQLX_OFFLINE = "true"
@@ -45,10 +46,10 @@ description = "Build the workspace. Starts the local services once they exist (M
 run = "cargo build --workspace"
 
 [tasks.verify-deploy-roles]
-description = "Prove the CI deploy roles' limits with the IAM policy simulator (dev and staging; admin SSO profiles)"
+description = "Prove the CI deploy roles' limits with the IAM policy simulator (dev and staging; read-only)"
 run = [
-  "env AWS_PROFILE=shipsure-cp-dev-admin bash scripts/verify-deploy-roles.sh dev",
-  "env AWS_PROFILE=shipsure-cp-staging-admin bash scripts/verify-deploy-roles.sh staging",
+  "bash scripts/verify-deploy-roles.sh dev",
+  "bash scripts/verify-deploy-roles.sh staging",
 ]
 
 [tasks.test]
@@ -64,7 +65,7 @@ description = "Regenerate the SQLx query cache after changing SQL or migrations 
 run = "./scripts/sqlx-prepare.sh"
 
 [tasks.verify-aws]
-description = "Read-only checks that the AWS foundations work (needs `aws sso login --sso-session shipsure`)"
+description = "Read-only checks that the AWS foundations work (needs `aws login --profile shipsure-demo`)"
 run = "python3 -I scripts/verify-aws-foundations.py"
 
 [tasks.lint]

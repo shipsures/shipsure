@@ -19,7 +19,7 @@ variable "cognito_domain_prefix" {
 }
 
 variable "image_registry" {
-  description = "Create the ECR repositories here (cp-dev only; staging pulls the same digests)."
+  description = "Create the ECR repositories here (dev only; staging pulls the same digests)."
   type        = bool
   default     = false
 }

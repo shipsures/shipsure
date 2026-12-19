@@ -1,6 +1,6 @@
 # The always-on part of an environment (decision 0025, "base" layer): one
 # KMS key, the job queue and its dead-letter queue, the object bucket, the
-# Cognito user pool and, in cp-dev only, the image repositories. Free or
+# Cognito user pool and, in dev only, the image repositories. Free or
 # nearly free while idle (the KMS key is about USD 1 per month). The costly
 # "runtime" layer is created and destroyed around it.
 
@@ -231,7 +231,7 @@ resource "aws_cognito_user_pool_domain" "this" {
   managed_login_version = 2
 }
 
-# --- Image repositories (cp-dev only) ---------------------------------------
+# --- Image repositories (dev only) ------------------------------------------
 
 resource "aws_ecr_repository" "service" {
   #checkov:skip=CKV_AWS_136:AES-256 (ECR default) so staging can pull across accounts without a shared KMS key; images hold no secrets
