@@ -106,8 +106,9 @@ The code still never names an account structure. The `Provider` trait, OpenTofu 
 
 ## Open checks (first apply in the new account)
 
-- Fargate tasks start on the Free plan.
-- A CloudFront-scoped WAF web ACL can be created in `us-east-1`. If not, the alternative is CloudFront's own included protections, which needs a new decision note because the brief requires WAF.
+- ~~Fargate tasks start on the Free plan~~ Confirmed 2026-12-19 (staging run 6).
+- ~~A CloudFront-scoped WAF web ACL can be created in `us-east-1`~~ Refused; the web ACL moved to the ALB (decision 0030). CloudFront distributions and VPC origins work (confirmed 2026-12-19).
+- **Found 2026-12-19:** the Free plan refuses a third RDS instance (`InstanceQuotaExceeded`), although the account quota shows 40. Dev and staging can run together; a restore-drill copy needs the other environment to be down.
 - ~~`aws login` works~~ Confirmed 2026-12-19: `aws login` gives `AccountFullAccessRole` credentials.
 - Whether AWS's own organisation applies policies that block anything Shipsure needs. This shows up as an explicit deny on the first apply.
 

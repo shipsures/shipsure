@@ -14,6 +14,14 @@ on:
 
 permissions: {}
 
+# bash with -eo pipefail: a failing command before a pipe (for example
+# `script | tee -a "$GITHUB_STEP_SUMMARY"`) fails the step. GitHub's default
+# for unset shells is `bash -e` without pipefail, which hid a failed restore
+# drill on 2026-12-19.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: platform-base
   cancel-in-progress: false

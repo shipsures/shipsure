@@ -12,6 +12,7 @@
 
 ## Run it
 
+0. **Only one environment may be running.** The Free plan refuses a third database instance (seen 2026-12-19: `InstanceQuotaExceeded` with dev and staging running). The drill checks this first and stops with an explanation. Wait until no staging run is in progress: `gh run list -R shipsures/shipsure --workflow deploy`.
 1. Start the environment and keep it running:
    ```bash
    gh workflow run deploy -R shipsures/shipsure -f environment=dev -f keep_hours=1
@@ -33,7 +34,7 @@ Runs share the concurrency group `runtime-<env>` with `deploy`, so a drill never
 | Step | What to look at |
 | --- | --- |
 | Read the running environment | The runtime layer is not running. Deploy with `keep_hours` 1 or more first |
-| Restore to a point in time | "did not reach the start of the drill": RDS has not caught up with its backups. Run the drill again. "already exists": a copy from an earlier run is left. The delete step of any run removes it, or delete `shipsure-<env>-restore-drill` by hand |
+| Restore to a point in time | "another database is running": the other environment is up. Run again once it is destroyed. "did not reach the start of the drill": RDS has not caught up with its backups. Run the drill again. "already exists": a copy from an earlier run is left. The delete step of any run removes it, or delete `shipsure-<env>-restore-drill` by hand |
 | Check the restored copy | The task log lines printed in the step: how many migrations were expected and found, and how many handled messages |
 | Delete the restored copy | Delete `shipsure-<env>-restore-drill` in the RDS console. It is not in any OpenTofu state, so the reaper does not remove it. While it exists, the reaper cannot delete the environment's database subnet group |
 
