@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT format('ALTER ROLE shipsure_app WITH LOGIN PASSWORD %L', $1::text)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "format",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9fb08cb0ed1c0f6e9c38542b2e72aace9fb4a5bd253d79439cf8ab5780e35538"
+}

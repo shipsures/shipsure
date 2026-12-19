@@ -19,7 +19,8 @@ mod support {
 
     pub async fn pool(db: &TestDatabase) -> PgPool {
         let pool = lazy_pool(&PoolConfig {
-            url: db.url.clone(),
+            connect: shipsure_db::Connect::Url(db.url.clone()),
+            root_cert: None,
             max_connections: 4,
             acquire_timeout: Duration::from_secs(5),
             require_tls: false,

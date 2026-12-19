@@ -17,6 +17,8 @@ pub struct TestDatabase {
     id: String,
     /// Connection URL for the container's `postgres` database.
     pub url: String,
+    /// Host port mapped to the container's 5432.
+    pub port: u16,
 }
 
 /// Why the test database could not start.
@@ -56,6 +58,7 @@ impl TestDatabase {
         ])?;
         let mut db = Self {
             url: String::new(),
+            port: 0,
             id,
         };
         let mapping = docker(&["port", &db.id, "5432/tcp"])?;
@@ -87,6 +90,9 @@ impl TestDatabase {
             sleep(Duration::from_millis(250));
         }
         db.url = format!("postgres://postgres:postgres@127.0.0.1:{port}/postgres");
+        db.port = port
+            .parse()
+            .map_err(|_| TestDatabaseError(format!("unexpected port: {port}")))?;
         Ok(db)
     }
 }

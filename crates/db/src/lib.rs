@@ -32,28 +32,119 @@ pub enum DbError {
     Migration(#[source] sqlx::migrate::MigrateError),
 }
 
+/// Where to connect. Deployed services get separate parts (ECS injects the
+/// password from Secrets Manager); tests and local runs use a URL.
+#[derive(Clone)]
+pub enum Connect {
+    /// A `postgres://` URL.
+    Url(String),
+    /// Host, port, database, user and password.
+    Parts {
+        /// Server host name.
+        host: String,
+        /// Server port.
+        port: u16,
+        /// Database name.
+        database: String,
+        /// User name.
+        user: String,
+        /// Password.
+        password: String,
+    },
+}
+
+impl std::fmt::Debug for Connect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Never the URL or password: either may hold credentials.
+        match self {
+            Self::Url(_) => f.write_str("Connect::Url(<redacted>)"),
+            Self::Parts {
+                host,
+                port,
+                database,
+                user,
+                ..
+            } => f
+                .debug_struct("Connect::Parts")
+                .field("host", host)
+                .field("port", port)
+                .field("database", database)
+                .field("user", user)
+                .finish_non_exhaustive(),
+        }
+    }
+}
+
+impl Connect {
+    /// `DATABASE_URL` if set, otherwise `DB_HOST`, `DB_PORT` (default 5432),
+    /// `DB_NAME`, `DB_USER` and `DB_PASSWORD`.
+    ///
+    /// # Errors
+    /// [`DbError::InvalidConfig`] naming no value, if a part is missing or
+    /// the port is not a number.
+    pub fn from_env() -> Result<Self, DbError> {
+        if let Ok(url) = std::env::var("DATABASE_URL") {
+            return Ok(Self::Url(url));
+        }
+        let var = |name: &str| std::env::var(name).map_err(|_| DbError::InvalidConfig);
+        Ok(Self::Parts {
+            host: var("DB_HOST")?,
+            port: std::env::var("DB_PORT")
+                .map_or(Ok(5432), |p| p.parse())
+                .map_err(|_| DbError::InvalidConfig)?,
+            database: var("DB_NAME")?,
+            user: var("DB_USER")?,
+            password: var("DB_PASSWORD")?,
+        })
+    }
+
+    fn options(&self) -> Result<PgConnectOptions, DbError> {
+        match self {
+            Self::Url(url) => url.parse().map_err(|_| DbError::InvalidConfig),
+            Self::Parts {
+                host,
+                port,
+                database,
+                user,
+                password,
+            } => Ok(PgConnectOptions::new()
+                .host(host)
+                .port(*port)
+                .database(database)
+                .username(user)
+                .password(password)),
+        }
+    }
+}
+
 /// Pool settings.
 #[derive(Debug, Clone)]
 pub struct PoolConfig {
-    /// `postgres://` URL.
-    pub url: String,
+    /// Where to connect.
+    pub connect: Connect,
     /// Maximum open connections.
     pub max_connections: u32,
     /// How long to wait for a free connection.
     pub acquire_timeout: Duration,
-    /// Require TLS to the server (always true outside local tests).
+    /// Require TLS to the server and verify its certificate and host name
+    /// (always true outside local tests).
     pub require_tls: bool,
+    /// Extra trusted CA bundle (PEM), for example the Amazon RDS bundle.
+    pub root_cert: Option<std::path::PathBuf>,
 }
 
 /// Build a pool that connects lazily, so the service starts (and answers
 /// `/healthz`) even while the database is unreachable.
 ///
 /// # Errors
-/// [`DbError::InvalidConfig`] if the URL cannot be parsed.
+/// [`DbError::InvalidConfig`] if the connection settings cannot be parsed.
 pub fn lazy_pool(config: &PoolConfig) -> Result<PgPool, DbError> {
-    let mut options: PgConnectOptions = config.url.parse().map_err(|_| DbError::InvalidConfig)?;
+    let mut options = config.connect.options()?;
     if config.require_tls {
         options = options.ssl_mode(PgSslMode::VerifyFull);
+    }
+    if let Some(cert) = &config.root_cert {
+        options = options.ssl_root_cert(cert);
     }
     Ok(PgPoolOptions::new()
         .max_connections(config.max_connections)
@@ -83,4 +174,29 @@ pub async fn migrate(pool: &PgPool) -> Result<(), DbError> {
         .run(pool)
         .await
         .map_err(DbError::Migration)
+}
+
+/// The application's database role, created by migration 0003.
+pub const APP_ROLE: &str = "shipsure_app";
+
+/// Let the application role sign in with `password`. Run by the migration
+/// task after [`migrate`], as the migration role. The password is passed as
+/// a bound parameter to `format(%L)`, which quotes it as a literal.
+///
+/// # Errors
+/// [`DbError::Database`] if a statement fails.
+pub async fn set_app_role_password(pool: &PgPool, password: &str) -> Result<(), DbError> {
+    let statement: Option<String> = sqlx::query_scalar!(
+        "SELECT format('ALTER ROLE shipsure_app WITH LOGIN PASSWORD %L', $1::text)",
+        password
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(DbError::Database)?;
+    let statement = statement.ok_or(DbError::InvalidConfig)?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(statement))
+        .execute(pool)
+        .await
+        .map_err(DbError::Database)?;
+    Ok(())
 }
