@@ -4,7 +4,9 @@ Dev and staging run only when needed (decision 0025). The base layer (data, imag
 
 ## Deploy
 
-GitHub → Actions → **deploy** → Run workflow (branch `main` only):
+**On every merge to `main`** that changes the apps, the images, the runtime infrastructure or the deploy scripts, **deploy** runs for `staging` with `keep_hours = 0`: create, check, destroy, with no manual step (M0.8). Docs-only merges do not deploy. Merges are coalesced: at most one staging run runs and one waits, and a newer merge replaces the waiting run (decision 0029). A merge run that follows a kept staging updates it and then destroys it.
+
+**By hand**, for dev or to keep an environment: GitHub → Actions → **deploy** → Run workflow (branch `main` only), or `gh workflow run deploy -f environment=staging -f keep_hours=1`:
 
 - `environment`: `staging` or `dev`.
 - `keep_hours`: `0` destroys the environment as soon as the checks finish; `1`–`8` keeps it for that many hours so you can use it. The reaper then destroys it.
