@@ -176,6 +176,62 @@ pub async fn migrate(pool: &PgPool) -> Result<(), DbError> {
         .map_err(DbError::Migration)
 }
 
+/// What a database holds, for the restore drill (M0.8: a backup counts only
+/// after a restore from it has been run). Read from a restored copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoreReport {
+    /// Migrations this build ships.
+    pub migrations_expected: usize,
+    /// Migrations recorded as applied successfully in the copy.
+    pub migrations_applied: usize,
+    /// Messages the worker had handled before the restore point.
+    pub processed_messages: i64,
+}
+
+impl RestoreReport {
+    /// The copy is usable: every migration is there and it holds data
+    /// written before the restore point (the deploy's queue round trip).
+    ///
+    /// # Errors
+    /// A plain-language reason when the copy is incomplete.
+    pub fn verdict(&self) -> Result<(), String> {
+        if self.migrations_applied != self.migrations_expected {
+            return Err(format!(
+                "{} of {} migrations in the restored copy",
+                self.migrations_applied, self.migrations_expected
+            ));
+        }
+        if self.processed_messages < 1 {
+            return Err("no handled messages in the restored copy".to_owned());
+        }
+        Ok(())
+    }
+}
+
+/// Read a [`RestoreReport`]. Runs as the migration role, which can read the
+/// migration history.
+///
+/// # Errors
+/// [`DbError::Database`] if a query fails.
+pub async fn restore_report(pool: &PgPool) -> Result<RestoreReport, DbError> {
+    let migrations_expected = sqlx::migrate!("./migrations").iter().count();
+    let applied =
+        sqlx::query_scalar!(r#"SELECT count(*) AS "n!" FROM _sqlx_migrations WHERE success"#)
+            .fetch_one(pool)
+            .await
+            .map_err(DbError::Database)?;
+    let processed_messages =
+        sqlx::query_scalar!(r#"SELECT count(*) AS "n!" FROM processed_messages"#)
+            .fetch_one(pool)
+            .await
+            .map_err(DbError::Database)?;
+    Ok(RestoreReport {
+        migrations_expected,
+        migrations_applied: usize::try_from(applied).map_err(|_| DbError::InvalidConfig)?,
+        processed_messages,
+    })
+}
+
 /// The application's database role, created by migration 0003.
 pub const APP_ROLE: &str = "shipsure_app";
 
