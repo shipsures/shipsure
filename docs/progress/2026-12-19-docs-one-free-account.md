@@ -7,9 +7,9 @@
 
 **Done in this pull request**
 - Decision [0029](../decisions/0029-demo-build-one-free-account.md) (Proposed; Accepted on merge):
-  - one standalone account on the Free plan, no organisation;
+  - one account on the Free plan, no organisation of our own;
   - dev and staging separated by IAM and network, not by accounts;
-  - one IAM user `shipsure-owner` with MFA, no keys, and `aws login` for the command line;
+  - people sign in with a Builder ID with MFA to the AWS-managed `AccountFullAccessRole`, and use `aws login` on the command line; no IAM users;
   - permissions boundaries instead of SCPs;
   - CloudTrail alerts, AWS Config rules, Checkov and Access Analyzer policy validation instead of GuardDuty, Security Hub and Access Analyzer;
   - a budget of USD 15 a month;
@@ -24,9 +24,19 @@
 **Verified**
 - zizmor: no findings. `scripts/check-docs.sh` and `mise run lint`: see the pull request checks.
 
+**New account (2026-12-19)**
+- The owner signed up through "Sign up for AWS (new)" with a Builder ID. The Free plan is active: USD 100 in credits, 183 days.
+- Checked read-only through `aws login` (profile `shipsure-demo`):
+  - the account is a member of an organisation that AWS runs (we cannot list its accounts or policies);
+  - the caller is `AccountFullAccessRole` (AdministratorAccess);
+  - root MFA shows 0;
+  - IAM users: `shipsure-owner` (no keys, no console sign-in possible in this flow), left over from the first runbook draft;
+  - roles: `shipsure-bootstrap` (AdministratorAccess, MFA required), also left over.
+- Decision 0029 and the runbook were changed to use the AWS-managed sign-in instead of an IAM user.
+
 **Not done (next)**
 1. Owner: confirm the old member accounts (`log-archive`, `security`, `cp-dev`, `cp-staging`) are closed too. If `cp-staging` is still open, the half-built staging from run 3 may still be running: RDS, ALB, CloudFront and VPC endpoints, about USD 5 a day.
-2. Owner: sign up by the new runbook and record the sign-up date.
+2. Owner: ~~sign up~~ (done); turn on MFA for the Builder ID; record the sign-up date in `private/aws-accounts.md`. With the owner's OK, delete the leftover `shipsure-owner` user, its policy and the `shipsure-bootstrap` role.
 3. M0.5 again, in its own pull request:
    - `infra/bootstrap` for one account;
    - the provider wiring in `platform/base` and `platform/runtime` without cross-account roles;

@@ -27,9 +27,9 @@ Phase gates check this table: a phase is not done while a row assigned to it is 
 
 | # | Requirement | Phase | Threats |
 | --- | --- | --- | --- |
-| AA1 | Separate accounts for management, log archive, security, control plane (dev, staging, prod) and workloads (dev, prod) under AWS Organizations | 0 (M0.4 owner, M0.5); cp-prod at start of 4; wl-prod in 2. **Demo (0029): one standalone account until before Phase 2** | TM-001, 029 |
+| AA1 | Separate accounts for management, log archive, security, control plane (dev, staging, prod) and workloads (dev, prod) under AWS Organizations | 0 (M0.4 owner, M0.5); cp-prod at start of 4; wl-prod in 2. **Demo (0029): one account until before Phase 2** | TM-001, 029 |
 | AA2 | Service control policies | 0 (M0.5); demo (0029): permissions boundaries until the organisation returns | TM-032, 044 |
-| AA3 | People sign in through IAM Identity Center with MFA | 0 (M0.4); demo (0029): one IAM user with MFA, no keys, `aws login` | TM-032 |
+| AA3 | People sign in through IAM Identity Center with MFA | 0 (M0.4); demo (0029): Builder ID with MFA to the AWS-managed role, `aws login` | TM-032 |
 | AA4 | No IAM users and no long-lived access keys anywhere | 0 (M0.5) | TM-032 |
 | AA5 | CI assumes roles through OIDC | 0 (M0.5, M0.7) | TM-031 |
 | AA6 | Every role least privilege, scoped to named resources | Ongoing from 0 | TM-034, 023 |

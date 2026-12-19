@@ -1,7 +1,7 @@
 # Phase 0 plan: Foundations
 
 - Status: **Approved by the owner 2026-12-18.** Nothing is created in AWS until the cost estimate (`phase-0-cost.md`) is accepted and the AWS organisation exists.
-- **Amended 2026-12-19 ([0029](../decisions/0029-demo-build-one-free-account.md)):** the organisation was closed. Phase 0 is built as a demo in **one standalone AWS account on the Free plan**. M0.4 and M0.5 are redone for one account; M0.6, M0.8 and the gate adapt as marked below. Work already done in M0.7 and M0.8 (CI, images, signing, the deploy pipeline, the thin-slice code) stays.
+- **Amended 2026-12-19 ([0029](../decisions/0029-demo-build-one-free-account.md)):** the organisation was closed. Phase 0 is built as a demo in **one AWS account on the Free plan**. M0.4 and M0.5 are redone for one account; M0.6, M0.8 and the gate adapt as marked below. Work already done in M0.7 and M0.8 (CI, images, signing, the deploy pipeline, the thin-slice code) stays.
 - Source of scope: `docs/BRIEF.md` §7 "Phase 0 in full" (decision 0010)
 - Goal: a secure, automated base that every later phase builds on.
 
@@ -13,7 +13,7 @@ Answered 2026-12-18 ([0011](../decisions/0011-owner-answers-phase-0.md)) unless 
 | --- | --- | --- | --- |
 | Q1 | Product and repository name | **Shipsure**, repository `shipsure` ([0015](../decisions/0015-product-name-shipsure.md)); owner checks trademarks, buys `shipsure.se` | M0.2 |
 | Q2 | GitHub organisation | `shipsures`, repository `shipsures/shipsure` | M0.2, M0.7 |
-| Q3 | AWS organisation | ~~Owner creates it~~ **No organisation for the demo**: one standalone Free plan account ([0029](../decisions/0029-demo-build-one-free-account.md)) | M0.4 |
+| Q3 | AWS organisation | ~~Owner creates it~~ **No organisation for the demo**: one Free plan account ([0029](../decisions/0029-demo-build-one-free-account.md)) | M0.4 |
 | Q4 | First AWS region | `eu-north-1` ([0014](../decisions/0014-region-eu-north-1.md)); AgentCore check in M0.6 | M0.4, M0.5 |
 | Q5 | Domain | Not bought yet; owner buys it once the name is chosen; DNS in Route 53 | M0.5, M0.8 |
 | Q6 | Development budget | About USD 60/month, ephemeral environments (option A, [0013](../decisions/0013-development-budget.md)); **on the Free plan about USD 15/month of credits** ([0029](../decisions/0029-demo-build-one-free-account.md)) | M0.5, M0.6, M0.8 |
@@ -94,10 +94,9 @@ Acceptance
 
 Deliverables
 - `docs/runbooks/aws-bootstrap.md`, rewritten for one account. The steps:
-  - the owner signs up for a new standalone account on the **Free plan** (root email = the owner's alert address);
-  - the owner locks down the root user: MFA, no access keys;
-  - the owner creates the IAM user `shipsure-owner` with MFA and no access keys, the only IAM user;
-  - the owner creates a temporary bootstrap role that `shipsure-owner` can assume with MFA, used for the first apply only;
+  - the owner signs up on the **Free plan** (done 2026-12-19, through "Sign up for AWS (new)" with a Builder ID);
+  - the owner turns on MFA for the Builder ID;
+  - the owner signs in on the command line with `aws login`, which gives `AccountFullAccessRole` credentials;
   - the owner records the sign-up date (the Free plan ends six months later) and the account id in `private/aws-accounts.md`.
 - Each step has a verification command.
 
@@ -119,7 +118,7 @@ Deliverables (`infra/bootstrap`, `infra/modules`, `infra/platform`)
   - stopping CloudTrail or Config;
   - changing the state and log buckets;
   - changing the boundary itself, except for the bootstrap role.
-- `shipsure-owner` may only assume `shipsure-admin` and `shipsure-readonly`, with MFA.
+- A `shipsure-readonly` role for day-to-day reading, assumable from the AWS-managed `AccountFullAccessRole`.
 - Budget of USD 15 a month (credits excluded), alerting at 50%, 80% and 100% to the owner's alert address (`ALERT_EMAIL`). At 100% a budget action attaches `shipsure-budget-brake` to the deploy roles. AWS Cost Anomaly Detection on.
 - Detection:
   - one multi-Region CloudTrail trail with log file validation into a KMS-encrypted, versioned, TLS-only bucket;
@@ -128,14 +127,14 @@ Deliverables (`infra/bootstrap`, `infra/modules`, `infra/platform`)
   - Access Analyzer policy validation in CI.
 - One VPC per environment in `eu-north-1` (both in the same account): private subnets, VPC endpoints only for the AWS services actually used, no NAT gateway unless the owner approves one, no public subnets except for the ALB.
 - Account-level S3 Block Public Access, EBS encryption by default, IMDSv2 required; resource tags `environment` and `owner` everywhere.
-- Scheduled drift detection and a scheduled credential-report check (no IAM user except `shipsure-owner`, no access keys).
+- Scheduled drift detection and a scheduled credential-report check (no IAM users, no access keys).
 
 Acceptance
 - `tofu plan` posted on the PR; apply runs only from the pipeline (except the one first apply from the owner's machine, recorded in the Phase 0 report).
 - ~~Security Hub: no unaddressed critical or high finding~~ → every AWS Config rule from decision 0029 is compliant; Checkov and Access Analyzer policy validation pass.
-- The IAM credential report shows exactly one IAM user (`shipsure-owner`), with MFA and no access keys.
+- The IAM credential report shows no IAM users and no access keys.
 - Each alert rule is proven once: for example, a root sign-in produces an email.
-- The open checks in decision 0029 are answered: Fargate on the Free plan, the WAF in `us-east-1`, and `aws login`.
+- The open checks in decision 0029 are answered: Fargate on the Free plan, the WAF in `us-east-1`, and no blocking policy from AWS's organisation.
 
 ### M0.6 Spikes (throwaway code, findings kept)
 
@@ -204,7 +203,7 @@ Acceptance
 | CI supply chain: compromised third-party action | Actions pinned to SHAs; minimal workflow permissions | Lint check that every `uses:` is a SHA |
 | OIDC role assumable from another repo or branch | Trust policy conditions on repo + ref/environment | Negative test: assume from a fork/other branch fails |
 | Over-privileged deploy roles | Least privilege scoped to named resources; Access Analyzer | Access Analyzer findings = 0 unreviewed |
-| Long-lived keys created | ~~SCP~~ permissions boundary denies IAM users and access keys; one MFA-only IAM user without keys (decision 0029) | Credential report check in CI (scheduled) |
+| Long-lived keys created | ~~SCP~~ permissions boundary denies IAM users and access keys; people sign in with a Builder ID with MFA (decision 0029) | Credential report check in CI (scheduled) |
 | State file exposure | Encrypted S3, TLS-only, restricted bucket policy | Policy test: unauthenticated / non-TLS access denied |
 | Console drift | Drift detection schedule; ~~SCPs~~ day-to-day sign-in is read-only; IAM-change alerts (decision 0029) | Scheduled drift job alerts on change |
 | Secret in repo or CI logs | gitleaks pre-commit + CI; masked outputs | Seeded-secret PR is blocked |
@@ -220,7 +219,7 @@ Acceptance
 | PR runs every check; failure blocks merge | Demo PR with a failing test; screenshot/API output of blocked merge; branch protection settings via `gh api` |
 | Merge to main reaches staging with no manual step | Workflow run link from merge to staging deploy; `/readyz` 200 on staging |
 | Broken deploy rolls back by itself | Deploy an image whose `/readyz` fails; ECS events show circuit-breaker rollback; previous task definition serving |
-| No long-lived cloud key; ~~Security Hub clean~~ security checks clean (decision 0029) | Credential report: only `shipsure-owner`, no access keys; permissions boundaries in place; every AWS Config rule from decision 0029 compliant; Checkov and Access Analyzer policy validation pass in CI |
+| No long-lived cloud key; ~~Security Hub clean~~ security checks clean (decision 0029) | Credential report: no IAM users, no access keys; permissions boundaries in place; every AWS Config rule from decision 0029 compliant; Checkov and Access Analyzer policy validation pass in CI |
 | Spike findings written; owner decided | `docs/phases/phase-0-spikes.md` + decision notes |
 | Decisions recorded; owner tasks listed | `docs/decisions/README.md`; owner-task table in report |
 

@@ -4,7 +4,7 @@
 - Date: 2026-12-18
 - Budget: about USD 60 per month for AWS, with temporary non-production environments ([0013](../decisions/0013-development-budget.md))
 - Region: `eu-north-1` (Stockholm)
-- **Amended 2026-12-19 ([0029](../decisions/0029-demo-build-one-free-account.md)):** the build now runs in one standalone account on the AWS Free plan. The budget becomes **about USD 15 a month of credits**. See [Free plan (decision 0029)](#free-plan-decision-0029). That section replaces the foundations and totals below while the account is on the Free plan. The unit prices still apply.
+- **Amended 2026-12-19 ([0029](../decisions/0029-demo-build-one-free-account.md)):** the build now runs in one account on the AWS Free plan. The budget becomes **about USD 15 a month of credits**. See [Free plan (decision 0029)](#free-plan-decision-0029). That section replaces the foundations and totals below while the account is on the Free plan. The unit prices still apply.
 
 ## Method
 

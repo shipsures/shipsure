@@ -1,4 +1,4 @@
-# 0029. Build the demo in one standalone AWS account on the Free plan, without an organisation
+# 0029. Build the demo in one AWS account on the Free plan, without an organisation of our own
 
 - Status: Proposed (owner's instruction 2026-12-19; Accepted when the owner merges the pull request that adds it)
 - Date: 2026-12-19
@@ -25,16 +25,16 @@ Sources: AWS Account Management guide, "Supported AWS services for Sign up for A
 
 ### One account, no organisation
 
-- The owner signs up for a **new standalone AWS account and chooses the Free account plan**. Nobody creates or joins an organisation, sets up Control Tower, or upgrades the plan without the owner's decision.
+- The owner signs up for a **new AWS account on the Free account plan** (done 2026-12-19, see below). Nobody creates or joins an organisation, sets up Control Tower, or upgrades the plan without the owner's decision.
 - **dev** and **staging** both live in this one account. Each is a separate OpenTofu state, with resources named `shipsure-<env>-…`. Each environment has its own deploy role, and that role can reach only resources with that environment's name prefix and `environment` tag. Isolation between the two environments comes from IAM and the network, not from separate accounts. That is acceptable only because neither environment ever holds real customer data.
 - The region stays `eu-north-1` (decision 0014). The exception is the CloudFront-scoped WAF web ACL, which AWS requires in `us-east-1`.
 
 ### People and CI
 
-- **The root user** is used only for account-level tasks that need it: sign-up, billing, and creating the first administrator. It has MFA and no access keys.
-- **The owner signs in as one IAM user, `shipsure-owner`.** Identity Center is not available on the Free plan, so this is a **named exception** to "no IAM users". The user has MFA enforced, a console password, and **no access keys, ever**. On the command line the owner uses `aws login` (AWS CLI 2.32 or later), which turns the console sign-in into credentials that last 15 minutes and refresh for up to 12 hours.
-  - The user's only direct permission is to assume `shipsure-admin` and `shipsure-readonly`, and only with MFA.
-  - Day-to-day work uses `shipsure-readonly`.
+- **How the account was created (checked 2026-12-19).** The owner signed up through **"Sign up for AWS (new)"**, which uses an AWS Builder ID. That flow puts the account in an organisation that **AWS** runs, as a member. Shipsure cannot list that organisation's accounts or policies, cannot manage it, and adds no service control policies to it. The Free plan and the USD 100 credit are intact (183 days left at sign-up). Only creating or joining an organisation of our own costs the credits.
+- **The owner signs in the way AWS built for this flow.** That is the Builder ID with MFA, then the role AWS created, `AccountFullAccessRole` (AdministratorAccess, under `/managed/`). On the command line the owner uses `aws login` (AWS CLI 2.32 or later), which issues credentials that last 15 minutes and refresh for up to 12 hours. **There are no IAM users and no access keys**, so the brief's rule holds as written.
+  - Day-to-day reading uses `shipsure-readonly`, a role M0.5 creates that `AccountFullAccessRole` can assume.
+  - The root user is not used. If AWS offers root sign-in for this account, it gets MFA and no access keys.
 - **CI** is unchanged in principle. GitHub OIDC is trusted only for this repository and specific GitHub environments, through these roles:
   - `shipsure-ci-plan-readonly` for pull requests;
   - `shipsure-ci-bootstrap-apply` for the protected `aws-bootstrap` environment;
@@ -44,14 +44,14 @@ Sources: AWS Account Management guide, "Supported AWS services for Sign up for A
 - **Guardrails without service control policies:**
   - Every CI and deploy role gets a **permissions boundary**. The boundary denies the following: creating IAM users or access keys, leaving `eu-north-1` (except the named global services and the `us-east-1` WAF), stopping or deleting CloudTrail and Config, and changing the state and log buckets.
   - Only the bootstrap role may change the boundaries themselves.
-  - A scheduled check of the IAM credential report fails if any IAM user other than `shipsure-owner` exists, or if any user has an access key.
+  - A scheduled check of the IAM credential report fails if any IAM user or any access key exists.
 
 ### Detection without GuardDuty, Security Hub and Access Analyzer
 
 | Brief asks for | Free-plan replacement |
 | --- | --- |
 | Organisation trail into a log archive account | One multi-Region trail in the account, with log file validation, into a KMS-encrypted, versioned, TLS-only bucket. Only `shipsure-admin` can delete from the bucket, and the permissions boundary denies deletes to every other role |
-| GuardDuty | EventBridge rules on CloudTrail send an alert by email (SNS) when: the root user signs in; someone signs in to the console without MFA; IAM users, keys, policies or roles change outside CI; CloudTrail or Config is stopped; a security group opens to 0.0.0.0/0; KMS key deletion is scheduled |
+| GuardDuty | EventBridge rules on CloudTrail send an alert by email (SNS) when: the root user signs in; someone signs in to the console without MFA;  IAM users, keys, policies or roles change outside CI; CloudTrail or Config is stopped; a security group opens to 0.0.0.0/0; KMS key deletion is scheduled |
 | Security Hub (CIS, FSBP) | Checkov's CIS and AWS checks block merge in CI (already in place, decision 0024). A small set of AWS Config managed rules runs: root MFA, no root access keys, S3 public access blocked, RDS encrypted, RDS not public, CloudTrail on, EBS encryption on, restricted SSH |
 | IAM Access Analyzer | Access Analyzer **policy validation** (free on this plan) runs in CI against every IAM policy OpenTofu writes. Findings of type error or security warning block the merge |
 | Budget action as an SCP | A budget action attaches a deny policy (`shipsure-budget-brake`) to the deploy roles at 100% of the monthly budget. The policy refuses creating ALBs, RDS instances, VPC endpoints, NAT gateways and ECS services |
@@ -81,7 +81,6 @@ The code still never names an account structure. The `Provider` trait, OpenTofu 
 - **Weaker than the brief, on purpose and for now:**
   - No account boundary between the CI roles, the environments and the logs. A stolen admin session could erase the trail; the boundary policies and the alerts make that harder, not impossible.
   - No managed threat detection.
-  - One IAM user exists.
   
   The threat model records each of these: TM-019, TM-032, TM-034, TM-035 and TM-044 are updated in this change.
 - **The Phase 0 gate changes:**
@@ -103,7 +102,8 @@ The code still never names an account structure. The `Provider` trait, OpenTofu 
 
 - Fargate tasks start on the Free plan.
 - A CloudFront-scoped WAF web ACL can be created in `us-east-1`. If not, the alternative is CloudFront's own included protections, which needs a new decision note because the brief requires WAF.
-- `aws login` works for `shipsure-owner` with MFA.
+- ~~`aws login` works~~ Confirmed 2026-12-19: `aws login` gives `AccountFullAccessRole` credentials.
+- Whether AWS's own organisation applies policies that block anything Shipsure needs. This shows up as an explicit deny on the first apply.
 
 ## Alternatives considered
 
@@ -111,5 +111,6 @@ The code still never names an account structure. The `Provider` trait, OpenTofu 
 | --- | --- |
 | A new organisation on the Paid plan, as before | Costs the credits, which is what the owner wants to avoid |
 | Free plan account with "advanced features" activated (adds Identity Center, GuardDuty, Security Hub) | It cannot be undone, and AWS's pages disagree on what happens to the credits when it is activated. Revisit if AWS confirms the credits survive |
-| Root user for daily work instead of an IAM user | Breaks CIS and the brief's spirit much more than one MFA-only IAM user without keys |
+| One IAM user with MFA (the first draft of this note) | Not possible: the "new" sign-up flow gives IAM users no console sign-in, so `aws login` cannot work for them. Not needed either: the AWS-managed role covers it |
+| Root user for daily work | Breaks CIS and the brief |
 | Separate free accounts for dev and staging | Each would need its own sign-up and payment details, and the free plan is for new customers only |

@@ -1,6 +1,6 @@
 ## Build roadmap
 
-> **Amended 2026-12-19 ([0029](../decisions/0029-demo-build-one-free-account.md)):** until Shipsure returns to an AWS organisation, everything is built as a demo in one standalone AWS account on the Free plan. Phase 0 steps and the gate below are adjusted where marked. Returning to the multi-account organisation ([0008](../decisions/0008-aws-account-structure.md)) is a precondition for Phase 2.
+> **Amended 2026-12-19 ([0029](../decisions/0029-demo-build-one-free-account.md)):** until Shipsure returns to an AWS organisation, everything is built as a demo in one AWS account on the Free plan. Phase 0 steps and the gate below are adjusted where marked. Returning to the multi-account organisation ([0008](../decisions/0008-aws-account-structure.md)) is a precondition for Phase 2.
 >
 > **Rewritten 2026-12-18 to follow `docs/BRIEF.md` §7.** Includes the stack-choice gates, the in-scope proposed additions ([0009](../decisions/0009-proposed-additions-in-scope.md)), the brief's Phase 0 ([0010](../decisions/0010-phase-0-scope.md)), the account set ([0008](../decisions/0008-aws-account-structure.md)) and the Swedish-market items ([0012](../decisions/0012-swedish-market-first.md)). Original wording in the owner's private copy (`private/archive/`, not in the repository). Live phase status is in `docs/phases/ROADMAP.md`.
 
@@ -42,7 +42,7 @@ Goal: a secure, automated base that every later phase builds on. Detailed plan: 
 - [ ] CD to dev and staging, proven by a thin slice: the API answers `/readyz` after reaching the database, the web app renders a page from an authenticated API call, and the worker handles one SQS message, on ECS, ALB, CloudFront with WAF, RDS, S3, SQS, Secrets Manager and Cognito.
 - [ ] Observability baseline: logs, traces, metrics, alarms and one dashboard, with alerts reaching the owner.
 - [ ] Phase report.
-- [ ] **(Owner)** ~~Create the AWS organisation and member accounts~~ Sign up for one standalone AWS account on the Free plan by the bootstrap runbook (0029). Buy the domain.
+- [ ] **(Owner)** ~~Create the AWS organisation and member accounts~~ Sign up for one AWS account on the Free plan by the bootstrap runbook (0029). Buy the domain.
 - [ ] **(Owner)** Sell the service by hand to at least three paying customers, review their critical changes personally, and log for every change whether it was critical, why, and how long the review took.
 
 Gate:
