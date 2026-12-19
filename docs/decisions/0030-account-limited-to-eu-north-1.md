@@ -18,7 +18,7 @@ Two parts of the design needed us-east-1:
 ## Decision
 
 - **Alerts.**
-  - The account trail is multi-Region, so it already records the global events. It now also writes to a CloudWatch Logs group in eu-north-1 (`/shipsure/cloudtrail`, 90 days, KMS).
+  - The account trail is multi-Region, so it already records the global events. It now also writes to a CloudWatch Logs group in eu-north-1 (`/shipsure/cloudtrail`, kept one year as CIS asks, KMS).
   - Metric filters and alarms on that group email the owner through the existing SNS topic. They cover a root sign-in, a console sign-in without MFA, IAM changes outside CI, and any Organizations or Control Tower write. This is the CIS benchmark's own method.
   - Regional events stay on EventBridge rules: the trail or Config stopped, a security group opened to the world, KMS key deletion.
 - **WAF.**
@@ -40,5 +40,6 @@ Two parts of the design needed us-east-1:
 - The emails name the alarm, not the event. The owner looks up the event in CloudTrail.
 - Cost: CloudWatch Logs ingestion of management events (cents a month), plus 4 alarms inside the free 10.
 - WAF on the ALB costs the same as on CloudFront. Requests blocked by WAF now reach CloudFront first. CloudFront's own protections are unchanged.
+- Checkov's CKV_AWS_68 ("CloudFront distribution should have WAF enabled") is skipped on the distribution, with this note as the reason. The ALB is its only origin, and the ALB only accepts traffic from CloudFront, so every request still passes the web ACL.
 - Whether CloudFront distributions and VPC origins can be created is shown by the first staging run. CloudFront is a global service, and reads work.
 - **Reverts** when Shipsure moves to its own organisation (decision 0029, checkpoint 2): WAF goes back on CloudFront, and the alerts may move to EventBridge in us-east-1.

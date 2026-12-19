@@ -136,7 +136,7 @@ resource "aws_cloudwatch_event_target" "alerts" {
 
 resource "aws_cloudwatch_log_group" "trail" {
   name              = "/shipsure/cloudtrail"
-  retention_in_days = 90
+  retention_in_days = 365
   kms_key_id        = aws_kms_key.state.arn
 }
 

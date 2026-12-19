@@ -29,6 +29,7 @@
 
 **Verified**
 - `tofu validate`: bootstrap, platform base, platform runtime.
+- Checkov after decision 0030: the trail log group now keeps logs one year (CKV_AWS_338), and CKV_AWS_68 (WAF on CloudFront) is skipped with decision 0030 as the reason. 583 passed, 0 failed, 78 skipped. The retention change is applied by `bootstrap-apply` after the merge.
 - Checkov (pinned image): 552 passed, 0 failed, 79 skipped with reasons.
 - `tofu plan` against the new account with the owner's `aws login` profile: **114 to add, 0 to change, 0 to destroy**. Nothing was applied.
 - `delete-default-vpcs.py` dry run: it would delete the default VPC (3 subnets, 1 internet gateway, nothing attached). Not run.
