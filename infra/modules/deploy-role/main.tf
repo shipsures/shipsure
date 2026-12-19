@@ -8,8 +8,8 @@
 #   secrets, use its queues and bucket) and nothing else, whatever policy is
 #   attached to the role.
 # - It cannot change itself, the boundary, the read-only plan role or the
-#   network built by the bootstrap, and cannot read secret values (the deploy
-#   role writes secrets but never reads them, docs/BRIEF.md §5 Secrets).
+#   network built by the bootstrap, and cannot read secret values other than
+#   this environment's own platform secrets (docs/BRIEF.md §5 Secrets).
 
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
@@ -235,11 +235,16 @@ data "aws_iam_policy_document" "deploy" {
 
   # --- Guards ---------------------------------------------------------------
 
+  # The deploy role writes secrets but never reads them (docs/BRIEF.md §5),
+  # with one exception: the platform's own secrets for this environment
+  # (database passwords, Cognito client secret). OpenTofu creates them and
+  # reads them back on refresh, and their values are already in the
+  # environment's encrypted state, which this role can read anyway.
   statement {
-    sid       = "NeverReadSecretValues"
-    effect    = "Deny"
-    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:BatchGetSecretValue"]
-    resources = ["*"]
+    sid           = "NeverReadOtherSecretValues"
+    effect        = "Deny"
+    actions       = ["secretsmanager:GetSecretValue", "secretsmanager:BatchGetSecretValue"]
+    not_resources = ["arn:${local.partition}:secretsmanager:${local.region}:${local.account}:secret:${local.prefix}-*"]
   }
 
   statement {

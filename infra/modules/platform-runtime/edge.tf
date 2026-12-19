@@ -1,0 +1,215 @@
+# The edge: CloudFront with AWS WAF in front of an internal load balancer,
+# reached through a CloudFront VPC origin. Only CloudFront is internet-facing
+# (docs/BRIEF.md §5 Network). Until the domain exists, users reach the
+# environment at its cloudfront.net address and CloudFront reaches the
+# load balancer over HTTP inside the VPC (decision 0026, dev and staging only).
+
+resource "aws_lb" "this" {
+  #checkov:skip=CKV2_AWS_20:Internal HTTP-only listener until the domain exists (decision 0026)
+  #checkov:skip=CKV_AWS_91:Access logs come with the observability baseline (M0.9)
+  #checkov:skip=CKV_AWS_150:Temporary environment, destroyed after each run (decision 0025)
+  #checkov:skip=CKV2_AWS_28:WAF is attached to the CloudFront distribution, the only way in; the load balancer is internal
+  name                       = local.prefix
+  internal                   = true
+  load_balancer_type         = "application"
+  security_groups            = [aws_security_group.alb.id]
+  subnets                    = local.private_subnets
+  drop_invalid_header_fields = true
+  idle_timeout               = 30
+}
+
+resource "aws_lb_target_group" "service" {
+  for_each = { web = 3000, api = 8080 }
+
+  #checkov:skip=CKV_AWS_378:HTTP from the internal load balancer to tasks in private subnets until the domain exists (decision 0026)
+  name                 = "${local.prefix}-${each.key}"
+  port                 = each.value
+  protocol             = "HTTP"
+  target_type          = "ip"
+  vpc_id               = data.aws_vpc.this.id
+  deregistration_delay = 15
+
+  health_check {
+    path                = "/healthz"
+    matcher             = "200"
+    interval            = 15
+    healthy_threshold   = 2
+    unhealthy_threshold = 3
+  }
+}
+
+resource "aws_lb_listener" "http" {
+  #checkov:skip=CKV_AWS_2:Internal load balancer reached only by CloudFront's VPC origin and the web tasks; TLS on this hop waits for the domain (decision 0026)
+  #checkov:skip=CKV_AWS_103:Same: no TLS listener until the domain exists (decision 0026)
+  #checkov:skip=CKV2_AWS_20:Same: no redirect to HTTPS on an internal HTTP-only listener (decision 0026)
+  load_balancer_arn = aws_lb.this.arn
+  port              = 80
+  protocol          = "HTTP"
+
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.service["web"].arn
+  }
+}
+
+resource "aws_lb_listener_rule" "api" {
+  listener_arn = aws_lb_listener.http.arn
+  priority     = 10
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.service["api"].arn
+  }
+
+  condition {
+    path_pattern {
+      values = ["/v1/*"]
+    }
+  }
+}
+
+# --- WAF (CloudFront scope lives in us-east-1) -------------------------------
+
+locals {
+  managed_rule_groups = {
+    AWSManagedRulesAmazonIpReputationList = 10
+    AWSManagedRulesKnownBadInputsRuleSet  = 20
+    AWSManagedRulesCommonRuleSet          = 30
+  }
+}
+
+resource "aws_wafv2_web_acl" "this" {
+  #checkov:skip=CKV_AWS_192:Log4j rules are in AWSManagedRulesKnownBadInputsRuleSet, attached through the dynamic block Checkov cannot evaluate
+  #checkov:skip=CKV2_AWS_31:WAF logging comes with the observability baseline (M0.9)
+  provider    = aws.us_east_1
+  name        = local.prefix
+  description = "Shipsure ${var.environment}: AWS managed rules and a per-IP rate limit"
+  scope       = "CLOUDFRONT"
+
+  default_action {
+    allow {}
+  }
+
+  dynamic "rule" {
+    for_each = local.managed_rule_groups
+    content {
+      name     = rule.key
+      priority = rule.value
+      override_action {
+        none {}
+      }
+      statement {
+        managed_rule_group_statement {
+          vendor_name = "AWS"
+          name        = rule.key
+        }
+      }
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${local.prefix}-${rule.key}"
+        sampled_requests_enabled   = true
+      }
+    }
+  }
+
+  rule {
+    name     = "rate-limit-per-ip"
+    priority = 40
+    action {
+      block {}
+    }
+    statement {
+      rate_based_statement {
+        limit                 = 1000
+        evaluation_window_sec = 300
+        aggregate_key_type    = "IP"
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${local.prefix}-rate-limit"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  visibility_config {
+    cloudwatch_metrics_enabled = true
+    metric_name                = local.prefix
+    sampled_requests_enabled   = true
+  }
+}
+
+# --- CloudFront --------------------------------------------------------------
+
+resource "aws_cloudfront_vpc_origin" "alb" {
+  vpc_origin_endpoint_config {
+    name                   = local.prefix
+    arn                    = aws_lb.this.arn
+    http_port              = 80
+    https_port             = 443
+    origin_protocol_policy = "http-only"
+
+    origin_ssl_protocols {
+      items    = ["TLSv1.2"]
+      quantity = 1
+    }
+  }
+}
+
+data "aws_cloudfront_cache_policy" "disabled" {
+  name = "Managed-CachingDisabled"
+}
+
+data "aws_cloudfront_origin_request_policy" "all_viewer" {
+  name = "Managed-AllViewer"
+}
+
+resource "aws_cloudfront_distribution" "this" {
+  #checkov:skip=CKV_AWS_305:Dynamic application; there is no static root object
+  #checkov:skip=CKV_AWS_86:Access logs come with the observability baseline (M0.9)
+  #checkov:skip=CKV_AWS_174:The default cloudfront.net certificate is used until the domain exists; it cannot set a minimum protocol version (decision 0026)
+  #checkov:skip=CKV_AWS_310:No origin failover for a temporary environment with one origin
+  #checkov:skip=CKV_AWS_374:No geo restriction: Swedish market first, but not Sweden only
+  #checkov:skip=CKV2_AWS_32:Security headers are set by the applications (CSP with a per-request nonce needs the app)
+  #checkov:skip=CKV2_AWS_42:Custom certificate waits for the domain (decision 0026)
+  #checkov:skip=CKV2_AWS_46:The origin is a load balancer, not S3
+  #checkov:skip=CKV2_AWS_47:The AWS managed rule groups are attached; Log4j rules are inside AWSManagedRulesKnownBadInputsRuleSet
+  enabled         = true
+  comment         = "Shipsure ${var.environment}"
+  http_version    = "http2and3"
+  is_ipv6_enabled = true
+  price_class     = "PriceClass_100"
+  web_acl_id      = aws_wafv2_web_acl.this.arn
+
+  origin {
+    origin_id   = "alb"
+    domain_name = aws_lb.this.dns_name
+    vpc_origin_config {
+      vpc_origin_id = aws_cloudfront_vpc_origin.alb.id
+    }
+  }
+
+  default_cache_behavior {
+    target_origin_id         = "alb"
+    viewer_protocol_policy   = "redirect-to-https"
+    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods           = ["GET", "HEAD"]
+    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer.id
+    compress                 = true
+  }
+
+  restrictions {
+    geo_restriction {
+      restriction_type = "none"
+    }
+  }
+
+  viewer_certificate {
+    cloudfront_default_certificate = true
+  }
+}
+
+locals {
+  public_origin = "https://${aws_cloudfront_distribution.this.domain_name}"
+}

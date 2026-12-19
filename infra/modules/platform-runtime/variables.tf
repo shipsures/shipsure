@@ -1,0 +1,48 @@
+variable "environment" {
+  description = "dev or staging."
+  type        = string
+
+  validation {
+    condition     = contains(["dev", "staging"], var.environment)
+    error_message = "Runtime layers exist for dev and staging only until Phase 4."
+  }
+}
+
+variable "images" {
+  description = "Image references by service, pinned by digest (repository@sha256:...)."
+  type = object({
+    api    = string
+    worker = string
+    web    = string
+  })
+
+  validation {
+    condition     = alltrue([for i in values(var.images) : can(regex("@sha256:[0-9a-f]{64}$", i))])
+    error_message = "Every image must be pinned by digest (build once, promote the same digest)."
+  }
+}
+
+variable "base" {
+  description = "Outputs of the environment's base layer."
+  type = object({
+    kms_key_arn      = string
+    queue_url        = string
+    queue_arn        = string
+    bucket_name      = string
+    user_pool_id     = string
+    user_pool_issuer = string
+    cognito_domain   = string
+  })
+}
+
+variable "db_instance_class" {
+  description = "RDS instance class (decision 0025: the smallest Graviton class)."
+  type        = string
+  default     = "db.t4g.micro"
+}
+
+variable "postgres_version" {
+  description = "RDS PostgreSQL engine version."
+  type        = string
+  default     = "18.7"
+}

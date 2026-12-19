@@ -1,0 +1,24 @@
+output "public_url" {
+  description = "Where users reach this environment."
+  value       = module.runtime.public_url
+}
+
+output "cluster" {
+  description = "ECS cluster."
+  value       = module.runtime.cluster
+}
+
+output "migrate_task_definition" {
+  description = "One-off migration task definition."
+  value       = module.runtime.migrate_task_definition
+}
+
+output "migrate_network" {
+  description = "Network for the migration task."
+  value       = module.runtime.migrate_network
+}
+
+output "services" {
+  description = "ECS services."
+  value       = module.runtime.services
+}
