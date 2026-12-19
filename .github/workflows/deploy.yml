@@ -8,14 +8,40 @@
 #   destroy  tear the runtime layer down again unless asked to keep it; a
 #            failed or cancelled run is always torn down
 #
-# Started by hand from main while dev and staging are temporary (decision
-# 0025: about USD 0.21 an hour while running). Each job runs in a GitHub
+# Runs on every merge to main that changes what is deployed (staging, torn
+# down after the checks; M0.8 "a merge reaches staging with no manual step"),
+# or by hand for dev, or to keep an environment for a few hours (decision
+# 0025: about USD 0.21 an hour while running). Runs for one environment queue
+# in one concurrency group: at most one runs and one waits, and a newer
+# waiting run replaces the older one, so merges are coalesced (decision
+# 0029). A merge run that follows a kept environment updates it and then
+# tears it down. Each job runs in a GitHub
 # environment that only main can deploy to; only that environment can assume
 # its deploy role. The reaper (reaper.yml) destroys anything left past its
 # `expires_at`.
 name: deploy
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "crates/**"
+      - "packages/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "Dockerfile"
+      - "infra/platform/runtime/**"
+      - "infra/modules/platform-runtime/**"
+      - "scripts/runtime-*.sh"
+      - "scripts/smoke-test.sh"
+      - "scripts/e2e-user.sh"
+      - "scripts/plan-summary.py"
+      - ".github/workflows/deploy.yml"
   workflow_dispatch:
     inputs:
       environment:
@@ -32,7 +58,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: runtime-${{ inputs.environment }}
+  group: runtime-${{ inputs.environment || 'staging' }}
   cancel-in-progress: false
 
 env:
@@ -44,6 +70,8 @@ env:
 
 jobs:
   images:
+    # Merge runs wait until the account is set up (decision 0029).
+    if: github.event_name == 'workflow_dispatch' || vars.AWS_ACCOUNT_READY == 'true'
     runs-on: ubuntu-24.04-arm # the services run on ARM64 Fargate
     environment: dev # images live in the dev registry; staging pulls them by digest
     timeout-minutes: 45
@@ -124,7 +152,7 @@ jobs:
   deploy:
     needs: images
     runs-on: ubuntu-24.04
-    environment: ${{ inputs.environment }}
+    environment: ${{ inputs.environment || 'staging' }}
     timeout-minutes: 90 # roles are assumed afresh before long steps (one-hour sessions)
     permissions:
       contents: read
@@ -146,8 +174,8 @@ jobs:
           TFVARS: ${{ secrets.RUNTIME_TFVARS }}
           BACKEND: ${{ secrets.RUNTIME_BACKEND_HCL }}
           REGISTRY: ${{ secrets.IMAGE_REGISTRY }}
-          ENVIRONMENT: ${{ inputs.environment }}
-          KEEP_HOURS: ${{ inputs.keep_hours }}
+          ENVIRONMENT: ${{ inputs.environment || 'staging' }}
+          KEEP_HOURS: ${{ inputs.keep_hours || '0' }}
           API: ${{ needs.images.outputs.api }}
           WORKER: ${{ needs.images.outputs.worker }}
           WEB: ${{ needs.images.outputs.web }}
@@ -173,7 +201,7 @@ jobs:
       - run: tofu init -input=false -no-color -backend-config=backend.hcl > /dev/null
       - name: Plan and apply
         env:
-          ENVIRONMENT: ${{ inputs.environment }}
+          ENVIRONMENT: ${{ inputs.environment || 'staging' }}
         run: |
           if ! tofu plan -input=false -no-color -out=apply.tfplan > plan.log 2>&1; then
             grep -A6 '^Error' plan.log | sed -E 's/[0-9]{12}/<id>/g'
@@ -238,9 +266,9 @@ jobs:
     needs: [images, deploy]
     # Keep only a healthy environment, and only when asked; anything else,
     # including a failed or cancelled deploy, is torn down.
-    if: always() && (needs.deploy.result != 'success' || inputs.keep_hours == '0') && needs.deploy.result != 'skipped'
+    if: always() && (needs.deploy.result != 'success' || (inputs.keep_hours || '0') == '0') && needs.deploy.result != 'skipped'
     runs-on: ubuntu-24.04
-    environment: ${{ inputs.environment }}
+    environment: ${{ inputs.environment || 'staging' }}
     timeout-minutes: 55
     permissions:
       contents: read
@@ -261,7 +289,7 @@ jobs:
         env:
           TFVARS: ${{ secrets.RUNTIME_TFVARS }}
           BACKEND: ${{ secrets.RUNTIME_BACKEND_HCL }}
-          ENVIRONMENT: ${{ inputs.environment }}
+          ENVIRONMENT: ${{ inputs.environment || 'staging' }}
         run: bash ../../../scripts/runtime-settings.sh
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
