@@ -1,0 +1,74 @@
+# Destroys any temporary runtime layer past its `expires_at` (decision 0025),
+# so a forgotten or stuck environment stops costing money. Reads the expiry
+# from the runtime state's `expires_at` output; the base layer stays.
+name: reaper
+
+on:
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  MISE_VERSION: "2026.12.11"
+  MISE_ENV: ci
+
+jobs:
+  reap:
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, staging]
+    runs-on: ubuntu-24.04
+    environment: ${{ matrix.environment }}
+    timeout-minutes: 55
+    # Shares the deploy workflow's group, so it never runs during a deploy.
+    concurrency:
+      group: runtime-${{ matrix.environment }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: infra/platform/runtime
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: opentofu
+          env: false
+      - name: Write settings and mask account ids
+        env:
+          TFVARS: ${{ secrets.RUNTIME_TFVARS }}
+          BACKEND: ${{ secrets.RUNTIME_BACKEND_HCL }}
+          ENVIRONMENT: ${{ matrix.environment }}
+        run: bash ../../../scripts/runtime-settings.sh
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - name: Destroy if expired
+        env:
+          ENVIRONMENT: ${{ matrix.environment }}
+        run: |
+          tofu init -input=false -no-color -backend-config=backend.hcl > /dev/null
+          resources="$(tofu state list)"
+          if [ -z "$resources" ]; then
+            echo "${ENVIRONMENT}: not running"
+            exit 0
+          fi
+          # A runtime without a readable expiry is treated as expired (fail closed).
+          expires="$(tofu output -raw expires_at 2> /dev/null || echo "1970-01-01T00:00:00Z")"
+          now="$(date -u +%s)"
+          if [ "$(date -u -d "$expires" +%s)" -gt "$now" ]; then
+            echo "${ENVIRONMENT}: running until ${expires}"
+            exit 0
+          fi
+          echo "${ENVIRONMENT}: expired at ${expires}; destroying" | tee -a "$GITHUB_STEP_SUMMARY"
+          bash ../../../scripts/runtime-destroy.sh | tee -a "$GITHUB_STEP_SUMMARY"

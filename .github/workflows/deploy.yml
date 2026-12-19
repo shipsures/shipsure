@@ -1,0 +1,267 @@
+# The one road to a running environment (hard rule 2, decisions 0025 and 0028).
+#
+#   images   build once, scan, push to the cp-dev registry, sign by digest
+#   deploy   verify the signatures, create or update the runtime layer with
+#            those digests, migrate the database, wait for stable services,
+#            smoke test through the public address
+#   destroy  tear the runtime layer down again unless asked to keep it; a
+#            failed or cancelled run is always torn down
+#
+# Started by hand from main while dev and staging are temporary (decision
+# 0025: about USD 0.21 an hour while running). Each job runs in a GitHub
+# environment that only main can deploy to; only that environment can assume
+# its deploy role. The reaper (reaper.yml) destroys anything left past its
+# `expires_at`.
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy
+        type: choice
+        options: [staging, dev]
+        default: staging
+      keep_hours:
+        description: Hours to keep it running after the checks (0 = destroy right away)
+        type: choice
+        options: ["0", "1", "2", "4", "8"]
+        default: "0"
+
+permissions: {}
+
+concurrency:
+  group: runtime-${{ inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  MISE_VERSION: "2026.12.11"
+  MISE_ENV: ci
+  # Only images signed by this workflow on main are deployed (decision 0028).
+  SIGNER_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/deploy.yml@refs/heads/main
+  SIGNER_ISSUER: https://token.actions.githubusercontent.com
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04-arm # the services run on ARM64 Fargate
+    environment: dev # images live in cp-dev; staging pulls them by digest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write # AWS role and keyless signing
+    outputs:
+      api: ${{ steps.push.outputs.api }}
+      worker: ${{ steps.push.outputs.worker }}
+      web: ${{ steps.push.outputs.web }}
+    steps:
+      - name: Refuse anything but main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "deploys run from main only" >&2
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: syft grype cosign
+          env: false
+      - name: Build images
+        run: |
+          for service in api worker web; do
+            docker build --target "$service" -t "shipsure-${service}:build" .
+          done
+      - name: Fetch vulnerability database
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if grype db update; then exit 0; fi
+            echo "fetch attempt $attempt failed; retrying"
+            sleep $((attempt * 10))
+          done
+          echo "could not fetch the grype database" >&2
+          exit 1
+      - name: SBOM and scan
+        run: |
+          mkdir -p sbom
+          for service in api worker web; do
+            syft scan "docker:shipsure-${service}:build" -q -o "spdx-json=sbom/${service}.spdx.json"
+            grype "sbom:sbom/${service}.spdx.json" --fail-on high -o table
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/
+          retention-days: 90
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ACCOUNT_DEPLOY_ROLE_ARN }}
+          role-chaining: true
+          role-skip-session-tagging: true
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - name: Push by digest and sign
+        id: push
+        env:
+          REGISTRY: ${{ secrets.IMAGE_REGISTRY }}
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY" > /dev/null
+          # Tags are immutable in ECR; the run id keeps a re-run from colliding.
+          tag="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          for service in api worker web; do
+            repo="${REGISTRY}/shipsure-${service}"
+            docker tag "shipsure-${service}:build" "${repo}:${tag}"
+            docker push -q "${repo}:${tag}" > /dev/null
+            # The registry's own record is the authority for the digest
+            # (Docker's RepoDigests can name another store's digest).
+            digest="$(aws ecr describe-images --repository-name "shipsure-${service}" \
+              --image-ids "imageTag=${tag}" --query 'imageDetails[0].imageDigest' --output text)"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no digest for ${service}" >&2; exit 1; }
+            cosign sign --yes "${repo}@${digest}" > /dev/null 2>&1 || { echo "signing ${service} failed" >&2; exit 1; }
+            echo "${service}=${digest}" >> "$GITHUB_OUTPUT"
+            echo "- \`${service}\` ${digest}" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  deploy:
+    needs: images
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 55 # the CI roles' sessions last one hour
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: infra/platform/runtime
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: opentofu cosign
+          env: false
+      - name: Write settings and mask account ids
+        env:
+          TFVARS: ${{ secrets.RUNTIME_TFVARS }}
+          BACKEND: ${{ secrets.RUNTIME_BACKEND_HCL }}
+          REGISTRY: ${{ secrets.IMAGE_REGISTRY }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          KEEP_HOURS: ${{ inputs.keep_hours }}
+          API: ${{ needs.images.outputs.api }}
+          WORKER: ${{ needs.images.outputs.worker }}
+          WEB: ${{ needs.images.outputs.web }}
+        run: bash ../../../scripts/runtime-settings.sh
+      - name: Assume the deploy role (management account)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - name: Assume the deploy role (environment account)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ACCOUNT_DEPLOY_ROLE_ARN }}
+          role-chaining: true
+          role-skip-session-tagging: true
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - name: Verify image signatures
+        env:
+          REGISTRY: ${{ secrets.IMAGE_REGISTRY }}
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY" > /dev/null
+          for ref in $(python3 -I -c 'import json,sys; print(" ".join(json.load(open("images.auto.tfvars.json"))["images"].values()))'); do
+            if ! cosign verify --certificate-identity "$SIGNER_IDENTITY" --certificate-oidc-issuer "$SIGNER_ISSUER" "$ref" > /dev/null 2>&1; then
+              echo "refusing ${ref##*/}: no valid signature from ${SIGNER_IDENTITY}" >&2
+              exit 1
+            fi
+            echo "signature ok: ${ref##*/}"
+          done
+      - name: Return to the management-account role for the state
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - run: tofu init -input=false -no-color -backend-config=backend.hcl > /dev/null
+      - name: Plan and apply
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          if ! tofu plan -input=false -no-color -out=apply.tfplan > plan.log 2>&1; then
+            grep -A6 '^Error' plan.log | sed -E 's/[0-9]{12}/<id>/g'
+            exit 1
+          fi
+          tofu show -json apply.tfplan | python3 -I ../../../scripts/plan-summary.py > summary.md
+          { echo "### runtime apply: ${ENVIRONMENT}"; echo; cat summary.md; } >> "$GITHUB_STEP_SUMMARY"
+          if ! tofu apply -input=false -no-color apply.tfplan > apply.log 2>&1; then
+            grep -A6 '^Error' apply.log | sed -E 's/[0-9]{12}/<id>/g'
+            exit 1
+          fi
+          grep -E '^Apply complete' apply.log | tee -a "$GITHUB_STEP_SUMMARY"
+          tofu output -json > outputs.json
+      - name: Assume the deploy role (environment account) again
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ACCOUNT_DEPLOY_ROLE_ARN }}
+          role-chaining: true
+          role-skip-session-tagging: true
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - name: Migrate the database
+        run: bash ../../../scripts/runtime-migrate.sh outputs.json
+      - name: Wait for stable services
+        run: |
+          cluster="$(jq -r .cluster.value outputs.json)"
+          mapfile -t services < <(jq -r '.services.value[]' outputs.json)
+          aws ecs wait services-stable --cluster "$cluster" --services "${services[@]}"
+          echo "services stable: ${services[*]}"
+      - name: Smoke test
+        run: |
+          url="$(jq -r .public_url.value outputs.json)"
+          echo "### ${url}" >> "$GITHUB_STEP_SUMMARY"
+          bash ../../../scripts/smoke-test.sh "$url" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  destroy:
+    needs: [images, deploy]
+    # Keep only a healthy environment, and only when asked; anything else,
+    # including a failed or cancelled deploy, is torn down.
+    if: always() && (needs.deploy.result != 'success' || inputs.keep_hours == '0') && needs.deploy.result != 'skipped'
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: infra/platform/runtime
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: opentofu
+          env: false
+      - name: Write settings and mask account ids
+        env:
+          TFVARS: ${{ secrets.RUNTIME_TFVARS }}
+          BACKEND: ${{ secrets.RUNTIME_BACKEND_HCL }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: bash ../../../scripts/runtime-settings.sh
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - name: Destroy
+        run: bash ../../../scripts/runtime-destroy.sh | tee -a "$GITHUB_STEP_SUMMARY"
