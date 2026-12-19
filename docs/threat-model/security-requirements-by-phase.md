@@ -11,7 +11,7 @@ Phase gates check this table: a phase is not done while a row assigned to it is 
 | S1 | Build to OWASP ASVS Level 2 | Ongoing from 0 | all |
 | S2 | ASVS Level 3 for sign-in, tenant separation, the gate, sign-off and the deploy pipeline | 0 (sign-in, pipeline), 1 (tenancy), 3 (gate, sign-off) | TM-008, 009, 010, 016, 017, 022 |
 | S3 | Check against OWASP Top 10 and OWASP API Security Top 10 | Each phase report from 1; DAST from 4 | TM-009, 012, 013 |
-| S4 | Check against the CIS AWS Foundations Benchmark | 0 (M0.5, via Security Hub) | TM-032, 034, 039 |
+| S4 | Check against the CIS AWS Foundations Benchmark | 0 (M0.5, via Security Hub; demo 0029: Checkov CIS checks and AWS Config rules) | TM-032, 034, 039 |
 | S5 | Design so a later SOC 2 audit is possible | Ongoing from 0 | TM-019 |
 | S6 | Never claim a certification the platform does not hold | Ongoing (in `SECURITY.md` since M0.2) | — |
 
@@ -27,9 +27,9 @@ Phase gates check this table: a phase is not done while a row assigned to it is 
 
 | # | Requirement | Phase | Threats |
 | --- | --- | --- | --- |
-| AA1 | Separate accounts for management, log archive, security, control plane (dev, staging, prod) and workloads (dev, prod) under AWS Organizations | 0 (M0.4 owner, M0.5); cp-prod at start of 4; wl-prod in 2 | TM-001, 029 |
-| AA2 | Service control policies | 0 (M0.5) | TM-032, 044 |
-| AA3 | People sign in through IAM Identity Center with MFA | 0 (M0.4) | TM-032 |
+| AA1 | Separate accounts for management, log archive, security, control plane (dev, staging, prod) and workloads (dev, prod) under AWS Organizations | 0 (M0.4 owner, M0.5); cp-prod at start of 4; wl-prod in 2. **Demo (0029): one standalone account until before Phase 2** | TM-001, 029 |
+| AA2 | Service control policies | 0 (M0.5); demo (0029): permissions boundaries until the organisation returns | TM-032, 044 |
+| AA3 | People sign in through IAM Identity Center with MFA | 0 (M0.4); demo (0029): one IAM user with MFA, no keys, `aws login` | TM-032 |
 | AA4 | No IAM users and no long-lived access keys anywhere | 0 (M0.5) | TM-032 |
 | AA5 | CI assumes roles through OIDC | 0 (M0.5, M0.7) | TM-031 |
 | AA6 | Every role least privilege, scoped to named resources | Ongoing from 0 | TM-034, 023 |
@@ -38,8 +38,8 @@ Phase gates check this table: a phase is not done while a row assigned to it is 
 
 | # | Requirement | Phase | Threats |
 | --- | --- | --- | --- |
-| D1 | Organisation-wide CloudTrail into the log archive account | 0 (M0.5) | TM-019 |
-| D2 | GuardDuty, Security Hub, AWS Config, IAM Access Analyzer | 0 (M0.5) | TM-034, 039, 024 |
+| D1 | Organisation-wide CloudTrail into the log archive account | 0 (M0.5); demo (0029): account trail | TM-019 |
+| D2 | GuardDuty, Security Hub, AWS Config, IAM Access Analyzer | 0 (M0.5); demo (0029): AWS Config, CloudTrail alerts, Access Analyzer policy validation in CI (the others are not on the Free plan) | TM-034, 039, 024 |
 | D3 | Alerts routed to the owner | 0 (M0.5, M0.9) | all |
 
 ## Network

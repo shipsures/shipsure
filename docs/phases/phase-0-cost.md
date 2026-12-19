@@ -4,6 +4,7 @@
 - Date: 2026-12-18
 - Budget: about USD 60 per month for AWS, with temporary non-production environments ([0013](../decisions/0013-development-budget.md))
 - Region: `eu-north-1` (Stockholm)
+- **Amended 2026-12-19 ([0029](../decisions/0029-demo-build-one-free-account.md)):** the build now runs in one standalone account on the AWS Free plan. The budget becomes **about USD 15 a month of credits**. See [Free plan (decision 0029)](#free-plan-decision-0029). That section replaces the foundations and totals below while the account is on the Free plan. The unit prices still apply.
 
 ## Method
 
@@ -128,3 +129,58 @@ The month the spikes run may come close to USD 60. If needed, the spikes run in 
 - **Security Hub and Config grow with resource churn.** If they exceed the range, record fewer resource types in temporary accounts or switch those accounts to daily recording (decision note needed, since it weakens detection).
 - **Free-tier credits** for new AWS accounts may lower the bill in the first months. They are not counted here (*verify* how they apply to accounts in an organisation).
 - **Prices change.** Refresh with `scripts/aws-price-lookup.py` before each phase.
+
+## Free plan (decision 0029)
+
+Added 2026-12-19. Unit prices are the same as above (eu-north-1 list prices). Credits are not subtracted in the tables. They are what pays the totals.
+
+### What the credits must cover
+
+| | |
+| --- | --- |
+| Credits | USD 100 at sign-up, up to USD 100 more for completing AWS's sign-up activities |
+| Plan length | Six months from sign-up, or until the credits are used, whichever comes first. Then the account closes unless the owner upgrades it (the remaining credits carry over) |
+| Monthly budget | **USD 15** of actual usage. Six months is USD 90, inside the USD 100 that is certain |
+
+### Always-on foundations (one account)
+
+| Item | Assumption | USD / month |
+| --- | --- | --- |
+| KMS keys | 3: state and logs, dev, staging | 3.00 |
+| AWS Config | Few configuration items in a quiet account; about 8 managed rules, evaluated on change | 0.50 – 2.00 |
+| CloudTrail | One trail, management events (first copy free); log storage in S3 | 0.10 |
+| S3 and ECR | State, trail logs, images (lifecycle keeps the last 10 per repository) | 0.20 – 0.50 |
+| EventBridge, SNS email, Budgets, Cost Anomaly Detection, CloudWatch | Alerts on AWS events and email delivery are within free allowances; logs and metrics under the CloudWatch free tier | 0 – 0.50 |
+| GuardDuty, Security Hub, Access Analyzer | Not available on the Free plan | 0 |
+| Route 53 zone | None until the domain is bought | 0 |
+| **Subtotal** | | **about 4 – 6** |
+
+The old estimate's foundations (USD 19–31) were mostly GuardDuty, Security Hub, Config across six accounts, and five KMS keys. Almost all of that falls away.
+
+### Running environments
+
+A running environment (the runtime layer in decision 0025) costs about **USD 0.21 an hour**. That leaves about USD 9–11 a month, or **about 45–50 runtime hours**, for example:
+
+| Item | Assumption | USD / month |
+| --- | --- | --- |
+| staging | About 25 pipeline runs of about 40 minutes each (apply, tests, rollback drill, destroy); merges are coalesced so runs do not queue up | 3.50 |
+| dev | Up to about 25 hours, only on request | up to 5.25 |
+| **Subtotal** | | **about 9** |
+
+### Total on the Free plan
+
+| | USD / month |
+| --- | --- |
+| Foundations | 4 – 6 |
+| Running environments | about 9 |
+| **Expected** | **about 13 – 15** |
+
+### Spikes (M0.6)
+
+The spikes' one-time AWS cost (USD 7–12 above) is more than half a month's budget. They run in a month with few staging runs, or the owner raises that month's budget. Model tokens are separate (Q10).
+
+### Controls
+
+- The **USD 15 budget** alerts at 50%, 80% and 100%; at 100% the brake policy stops the deploy roles from creating costly resources.
+- **Watch the credit balance** in Billing and Cost Management → Credits once a month. Record it in `CURRENT_MILESTONE.md` together with the date the plan ends.
+- The **reaper** stays. A forgotten runtime costs about USD 5 a day, a third of the monthly budget.

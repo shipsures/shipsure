@@ -1,6 +1,6 @@
 # 0008. AWS multi-account structure
 
-- Status: Accepted
+- Status: Accepted; **suspended by [0029](0029-demo-build-one-free-account.md)** (one standalone account for the demo) until Shipsure returns to an organisation
 - Date: 2026-12-18
 - Deciders: brief (§5 Accounts and access, §7 Environments)
 - Plan sections affected: `19-build-roadmap.md` (Phase 0), `13-hosting-models-isolation-and-regions.md`

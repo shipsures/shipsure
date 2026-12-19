@@ -1,0 +1,115 @@
+# 0029. Build the demo in one standalone AWS account on the Free plan, without an organisation
+
+- Status: Proposed (owner's instruction 2026-12-19; Accepted when the owner merges the pull request that adds it)
+- Date: 2026-12-19
+- Deciders: owner
+- Supersedes for now: [0008](0008-aws-account-structure.md) (account structure), [0021](0021-aws-signup-advanced.md) (sign-up path), [0022](0022-four-member-accounts-for-now.md) (four member accounts), [0023](0023-aws-foundations-design.md) (foundations design). Amends [0013](0013-development-budget.md) (budget) and [0025](0025-thin-slice-cheap-environments.md) (environments)
+- Departs from: brief §5 "Accounts and access" and "Detection", brief §7 Phase 0 step 5 and the Phase 0 gate line "Security Hub shows no unaddressed critical or high finding"
+- Plan sections affected: `docs/plan/19-build-roadmap.md`, `docs/phases/phase-0-plan.md`, `docs/phases/phase-0-cost.md`
+
+## Context
+
+On 2026-12-19 the owner closed the AWS organisation's management account. Creating the organisation had cost the account its AWS Free Tier credits. The owner wants to build Shipsure as a demo on those credits, without an organisation.
+
+AWS's rules, read 2026-12-19:
+
+- **Credits.** A new account on the **Free account plan** gets USD 100 at sign-up, plus up to USD 100 more for completing activities. The plan "ends after six months or when your credits are fully used – whichever occurs first". After that, "your account closes automatically". AWS keeps the content for 90 days, and upgrading within that time restores access.
+- **Upgrading.** If you upgrade to the Paid plan yourself, your remaining credits carry over to future bills until they expire. If you join an AWS Organization or set up a Control Tower landing zone, your credits expire immediately. That is what happened to the old account.
+- **Services that are not available on the Free plan:** AWS Organizations (and so service control policies), IAM Identity Center, GuardDuty, Security Hub, and IAM Access Analyzer (policy validation stays free). Shield and Lambda@Edge are also excluded.
+- **Services that are available**, all of which the thin slice uses: ECS, ECR, Elastic Load Balancing, CloudFront, WAF, RDS, S3, SQS, Secrets Manager, KMS, Cognito, VPC and PrivateLink, CloudWatch, CloudTrail, Config, Budgets, EventBridge, Route 53, ACM, Bedrock, Bedrock AgentCore and SES.
+- **Not confirmed.** AWS Fargate is not listed by name (ECS is). The plan also says "Multi-Region or cross-Region features are not supported". The CloudFront WAF web ACL has to be created in `us-east-1`. Both are checked on the first apply (see "Open checks").
+
+Sources: AWS Account Management guide, "Supported AWS services for Sign up for AWS (new)"; AWS Billing guide, "Free Tier plans"; AWS Free Tier FAQs.
+
+## Decision
+
+### One account, no organisation
+
+- The owner signs up for a **new standalone AWS account and chooses the Free account plan**. Nobody creates or joins an organisation, sets up Control Tower, or upgrades the plan without the owner's decision.
+- **dev** and **staging** both live in this one account. Each is a separate OpenTofu state, with resources named `shipsure-<env>-…`. Each environment has its own deploy role, and that role can reach only resources with that environment's name prefix and `environment` tag. Isolation between the two environments comes from IAM and the network, not from separate accounts. That is acceptable only because neither environment ever holds real customer data.
+- The region stays `eu-north-1` (decision 0014). The exception is the CloudFront-scoped WAF web ACL, which AWS requires in `us-east-1`.
+
+### People and CI
+
+- **The root user** is used only for account-level tasks that need it: sign-up, billing, and creating the first administrator. It has MFA and no access keys.
+- **The owner signs in as one IAM user, `shipsure-owner`.** Identity Center is not available on the Free plan, so this is a **named exception** to "no IAM users". The user has MFA enforced, a console password, and **no access keys, ever**. On the command line the owner uses `aws login` (AWS CLI 2.32 or later), which turns the console sign-in into credentials that last 15 minutes and refresh for up to 12 hours.
+  - The user's only direct permission is to assume `shipsure-admin` and `shipsure-readonly`, and only with MFA.
+  - Day-to-day work uses `shipsure-readonly`.
+- **CI** is unchanged in principle. GitHub OIDC is trusted only for this repository and specific GitHub environments, through these roles:
+  - `shipsure-ci-plan-readonly` for pull requests;
+  - `shipsure-ci-bootstrap-apply` for the protected `aws-bootstrap` environment;
+  - `shipsure-ci-deploy-<env>` per environment.
+  
+  The deploy roles no longer chain into another account.
+- **Guardrails without service control policies:**
+  - Every CI and deploy role gets a **permissions boundary**. The boundary denies the following: creating IAM users or access keys, leaving `eu-north-1` (except the named global services and the `us-east-1` WAF), stopping or deleting CloudTrail and Config, and changing the state and log buckets.
+  - Only the bootstrap role may change the boundaries themselves.
+  - A scheduled check of the IAM credential report fails if any IAM user other than `shipsure-owner` exists, or if any user has an access key.
+
+### Detection without GuardDuty, Security Hub and Access Analyzer
+
+| Brief asks for | Free-plan replacement |
+| --- | --- |
+| Organisation trail into a log archive account | One multi-Region trail in the account, with log file validation, into a KMS-encrypted, versioned, TLS-only bucket. Only `shipsure-admin` can delete from the bucket, and the permissions boundary denies deletes to every other role |
+| GuardDuty | EventBridge rules on CloudTrail send an alert by email (SNS) when: the root user signs in; someone signs in to the console without MFA; IAM users, keys, policies or roles change outside CI; CloudTrail or Config is stopped; a security group opens to 0.0.0.0/0; KMS key deletion is scheduled |
+| Security Hub (CIS, FSBP) | Checkov's CIS and AWS checks block merge in CI (already in place, decision 0024). A small set of AWS Config managed rules runs: root MFA, no root access keys, S3 public access blocked, RDS encrypted, RDS not public, CloudTrail on, EBS encryption on, restricted SSH |
+| IAM Access Analyzer | Access Analyzer **policy validation** (free on this plan) runs in CI against every IAM policy OpenTofu writes. Findings of type error or security warning block the merge |
+| Budget action as an SCP | A budget action attaches a deny policy (`shipsure-budget-brake`) to the deploy roles at 100% of the monthly budget. The policy refuses creating ALBs, RDS instances, VPC endpoints, NAT gateways and ECS services |
+
+### Budget
+
+- The money is the Free plan credits: **USD 100 certain**, up to USD 200. They must last until the plan ends, six months after sign-up, so assume about **USD 15 a month**.
+- The monthly AWS budget becomes **USD 15** of actual usage. Credits are not counted, so the alerts show what is really being spent. Alerts go to the owner at 50%, 80% and 100%, and the brake engages at 100%. This replaces the USD 60 in decision 0013 while the account is on the Free plan.
+- **staging** is still created, tested and destroyed by the pipeline. Merges are coalesced, so at most one staging run is queued at a time. **dev** runs only on request. The reaper stays.
+- The updated estimate is in [phase-0-cost.md](../phases/phase-0-cost.md), section "Free plan (decision 0029)".
+
+### Checkpoints the owner must decide
+
+1. **About five months after sign-up**, or when the credits drop below USD 25, whichever comes first, the owner chooses one of:
+   - upgrade this account to the Paid plan (the remaining credits carry over);
+   - let it close.
+
+   The agent records the sign-up date in `private/aws-accounts.md` and raises this in `CURRENT_MILESTONE.md` a month ahead.
+2. **Before anything real goes on AWS**, Shipsure moves back to the multi-account organisation in decision 0008. "Real" means any customer code, any real customer data, or a production environment. In plan terms that is before Phase 2's `wl-prod`, before spikes that run untrusted code outside a throwaway setup, and before Phase 4's `cp-prod`. That move is a stop point: it ends the Free plan's credits. A new decision note then supersedes this one.
+
+### What does not change
+
+The code still never names an account structure. The `Provider` trait, OpenTofu modules, the deploy pipeline, image signing (decision 0028), and two layers per environment (decision 0025) stay as they are. Only the account wiring changes, plus the controls that depended on Organizations. Every hard rule in `AGENTS.md` §3 still holds for the demo, except account-level tenant separation (rule 6). That rule has no tenants to separate until Phase 2, and checkpoint 2 restores it before then.
+
+## Consequences
+
+- **Weaker than the brief, on purpose and for now:**
+  - No account boundary between the CI roles, the environments and the logs. A stolen admin session could erase the trail; the boundary policies and the alerts make that harder, not impossible.
+  - No managed threat detection.
+  - One IAM user exists.
+  
+  The threat model records each of these: TM-019, TM-032, TM-034, TM-035 and TM-044 are updated in this change.
+- **The Phase 0 gate changes:**
+  - "Security Hub shows no unaddressed critical or high finding" becomes "Checkov passes on every pull request, Access Analyzer policy validation passes, and every AWS Config rule in the table above is compliant".
+  - "No long-lived cloud key exists anywhere" stays, proven by the credential report.
+- **The Phase 0 spikes adapt:**
+  - S3 (worker apply and destroy of a per-app stack) runs in a throwaway VPC in this account and is destroyed after the spike. TM-005 is weakened for the spike only.
+  - S2 checks AgentCore Runtime in `eu-north-1` in this account.
+- **Code that must change:**
+  - The `infra/bootstrap` stack: it now manages one account, not an organisation.
+  - The `platform-base` and `platform-runtime` provider wiring: no cross-account role.
+  - `deploy.yml`: no role chaining.
+  - CI plan jobs: they run only once the new account is configured (the repository variable `AWS_ACCOUNT_READY`).
+  
+  This change edits only the CI condition. The infrastructure code is rewritten in its own pull request after this note is accepted (milestone M0.5 again).
+- **Lost with the old account, to be redone:** the state bucket, the OIDC roles, the base layers, and the GitHub environment secrets that point at the old accounts. The pull requests and code are unaffected.
+
+## Open checks (first apply in the new account)
+
+- Fargate tasks start on the Free plan.
+- A CloudFront-scoped WAF web ACL can be created in `us-east-1`. If not, the alternative is CloudFront's own included protections, which needs a new decision note because the brief requires WAF.
+- `aws login` works for `shipsure-owner` with MFA.
+
+## Alternatives considered
+
+| Alternative | Why not |
+| --- | --- |
+| A new organisation on the Paid plan, as before | Costs the credits, which is what the owner wants to avoid |
+| Free plan account with "advanced features" activated (adds Identity Center, GuardDuty, Security Hub) | It cannot be undone, and AWS's pages disagree on what happens to the credits when it is activated. Revisit if AWS confirms the credits survive |
+| Root user for daily work instead of an IAM user | Breaks CIS and the brief's spirit much more than one MFA-only IAM user without keys |
+| Separate free accounts for dev and staging | Each would need its own sign-up and payment details, and the free plan is for new customers only |

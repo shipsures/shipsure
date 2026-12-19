@@ -223,7 +223,10 @@ jobs:
   bootstrap-plan:
     # Same-repository pull requests only: forks and Dependabot get no AWS
     # access. A skipped job counts as passing for the required check.
+    # AWS_ACCOUNT_READY (repository variable) is 'true' only while an AWS
+    # account is bootstrapped; between accounts the plan cannot run (0029).
     if: >-
+      vars.AWS_ACCOUNT_READY == 'true' &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.actor != 'dependabot[bot]'
@@ -281,6 +284,7 @@ jobs:
     # Read-only plans of each environment's base layer (decision 0025), with
     # the read-only member roles. Same-repository pull requests only.
     if: >-
+      vars.AWS_ACCOUNT_READY == 'true' &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.actor != 'dependabot[bot]'

@@ -44,12 +44,12 @@ Each option and why it was not chosen.
 | [0005](0005-generated-app-stack-menu.md) | Generated-app stack menu and recommendation rubric | Accepted |
 | [0006](0006-platform-sign-in-cognito.md) | Platform sign-in on Amazon Cognito | Accepted |
 | [0007](0007-repository-layout-and-provider-trait.md) | Repository layout and the `Provider` trait | Accepted |
-| [0008](0008-aws-account-structure.md) | AWS multi-account structure | Accepted |
+| [0008](0008-aws-account-structure.md) | AWS multi-account structure | Accepted, suspended by 0029 |
 | [0009](0009-proposed-additions-in-scope.md) | Which proposed additions are in scope | Accepted |
 | [0010](0010-phase-0-scope.md) | Phase 0 scope: brief's engineering list replaces the plan's | Accepted |
 | [0011](0011-owner-answers-phase-0.md) | Owner answers to the Phase 0 questions | Accepted |
 | [0012](0012-swedish-market-first.md) | Swedish market first | Accepted |
-| [0013](0013-development-budget.md) | Development budget of about USD 60 per month: ephemeral environments | Accepted |
+| [0013](0013-development-budget.md) | Development budget of about USD 60 per month: ephemeral environments | Accepted, amended by 0029 |
 | [0014](0014-region-eu-north-1.md) | Region: eu-north-1 (Stockholm) | Accepted, AgentCore check open |
 | [0015](0015-product-name-shipsure.md) | Product name: Shipsure | Accepted, trademark check open |
 | [0016](0016-public-repository.md) | The platform repository is public | Accepted |
@@ -57,14 +57,15 @@ Each option and why it was not chosen.
 | [0018](0018-org-two-factor-off.md) | Organisation-wide two-factor requirement off for now | Accepted |
 | [0019](0019-agent-github-identity.md) | A separate GitHub identity for the agent's pull requests: the `shipsures-agent` app | Accepted |
 | [0020](0020-toolchain-and-task-runner.md) | Tool pinning (mise), task runner and git hooks (lefthook) | Accepted |
-| [0021](0021-aws-signup-advanced.md) | Create the management account with "Sign up for AWS (advanced)" | Accepted |
-| [0022](0022-four-member-accounts-for-now.md) | Four member accounts for now; wl-dev deferred | Accepted (temporary) |
-| [0023](0023-aws-foundations-design.md) | AWS foundations design (M0.5) | Accepted (PR #6) |
+| [0021](0021-aws-signup-advanced.md) | Create the management account with "Sign up for AWS (advanced)" | Superseded by 0029 |
+| [0022](0022-four-member-accounts-for-now.md) | Four member accounts for now; wl-dev deferred | Superseded by 0029 |
+| [0023](0023-aws-foundations-design.md) | AWS foundations design (M0.5) | Superseded by 0029 |
 | [0024](0024-ci-pipeline-design.md) | CI pipeline design (M0.7) | Accepted |
-| [0025](0025-thin-slice-cheap-environments.md) | Thin slice on cheap temporary environments (M0.8) | Accepted (domain deferred) |
+| [0025](0025-thin-slice-cheap-environments.md) | Thin slice on cheap temporary environments (M0.8) | Accepted (domain deferred), amended by 0029 |
 | [0026](0026-temporary-cloudfront-address.md) | Temporary CloudFront address until the domain is bought | Accepted (temporary) |
 | [0027](0027-sessions-held-by-the-api.md) | Sign-in sessions are held by the API | Accepted |
 | [0028](0028-image-signing-cosign.md) | Container images are signed with Sigstore cosign (keyless) | Accepted |
+| [0029](0029-demo-build-one-free-account.md) | Build the demo in one standalone AWS account on the Free plan, without an organisation | Proposed |
 
 ## Open owner decisions
 
@@ -88,8 +89,11 @@ This is the live status of every owner decision. Keep it here only. Numbers foll
 | 14 | Reviewer sourcing and pay | Open (Owner) | Owner decision (details kept privately) | Phase 5 |
 | 15 | Licence for the SDK and modules | Open | Owner decision (details kept privately) | Phase 5 |
 | 16 | Azure isolation unit | Open | Environment per customer, re-checked against quotas | Phase 6 |
-| 17 | Development budget and environment model | Resolved | Ephemeral environments within about USD 60 a month ([0013](0013-development-budget.md)) | — |
+| 17 | Development budget and environment model | Resolved, amended | Ephemeral environments ([0013](0013-development-budget.md)); while on the AWS Free plan, about USD 15 a month of credits ([0029](0029-demo-build-one-free-account.md)) | — |
 | 18 | Swish in generated apps' payments | Open | Ask in Phase 3 ([0012](0012-swedish-market-first.md)) | Phase 3 |
 | 19 | GitHub organisation | Resolved | `shipsures`, public repository `shipsure` ([0011](0011-owner-answers-phase-0.md), [0016](0016-public-repository.md)) | — |
 | 20 | Public or paid-private platform repository | Open | Public for now; revisit | Phase 4 |
 | 21 | Token budget for spikes and the eval suite | Open (deferred by owner) | Set before spike S1 | Phase 0 (M0.6) |
+| 22 | AWS account model for the demo | Proposed | One standalone account on the Free plan, no organisation ([0029](0029-demo-build-one-free-account.md)) | Before the new account is set up |
+| 23 | Upgrade the Free plan account or let it close | Open | Decide about five months after sign-up, or when credits fall below USD 25 ([0029](0029-demo-build-one-free-account.md)) | Free plan month 5 |
+| 24 | Return to a multi-account organisation | Open | Required before customer code, real customer data or production on AWS ([0029](0029-demo-build-one-free-account.md), [0008](0008-aws-account-structure.md)) | Before Phase 2 |

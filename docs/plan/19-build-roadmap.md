@@ -1,5 +1,7 @@
 ## Build roadmap
 
+> **Amended 2026-12-19 ([0029](../decisions/0029-demo-build-one-free-account.md)):** until Shipsure returns to an AWS organisation, everything is built as a demo in one standalone AWS account on the Free plan. Phase 0 steps and the gate below are adjusted where marked. Returning to the multi-account organisation ([0008](../decisions/0008-aws-account-structure.md)) is a precondition for Phase 2.
+>
 > **Rewritten 2026-12-18 to follow `docs/BRIEF.md` §7.** Includes the stack-choice gates, the in-scope proposed additions ([0009](../decisions/0009-proposed-additions-in-scope.md)), the brief's Phase 0 ([0010](../decisions/0010-phase-0-scope.md)), the account set ([0008](../decisions/0008-aws-account-structure.md)) and the Swedish-market items ([0012](../decisions/0012-swedish-market-first.md)). Original wording in the owner's private copy (`private/archive/`, not in the repository). Live phase status is in `docs/phases/ROADMAP.md`.
 
 Eight phases take the platform from an empty repository to public launch. Each phase ends at a gate: statements that must all be true, together with the definition of done in `AGENTS.md`, before the next phase starts.
@@ -34,13 +36,13 @@ Goal: a secure, automated base that every later phase builds on. Detailed plan: 
 - [ ] Scaffold the monorepo: Cargo and pnpm workspaces, toolchain pins, formatters, linters, pre-commit hooks, `CODEOWNERS`, a pull request template, branch protection and a task runner with `dev`, `test` and `lint`.
 - [ ] Split the plan into `docs/plan/`, write `AGENTS.md`, keep the brief at `docs/BRIEF.md`.
 - [ ] Write the first threat model and a table mapping each security requirement to the phase that delivers it.
-- [ ] Bootstrap AWS: `docs/runbooks/aws-bootstrap.md` for the owner's manual steps, then OpenTofu for the state backend, KMS keys, OIDC deploy roles, service control policies, budgets, CloudTrail, GuardDuty, Security Hub, AWS Config and one VPC per environment.
-- [ ] Three spikes, two days each, throwaway code, findings written down: agent task success on the Actix backend with each frontend; preview start time in the sandbox; worker apply and destroy of a per-app stack in the workloads development account.
+- [ ] Bootstrap AWS: `docs/runbooks/aws-bootstrap.md` for the owner's manual steps, then OpenTofu for the state backend, KMS keys, OIDC deploy roles, service control policies, budgets, CloudTrail, GuardDuty, Security Hub, AWS Config and one VPC per environment. *(Demo, 0029: one account; permissions boundaries instead of SCPs; CloudTrail alerts, Config rules and CI policy checks instead of GuardDuty, Security Hub and Access Analyzer.)*
+- [ ] Three spikes, two days each, throwaway code, findings written down: agent task success on the Actix backend with each frontend; preview start time in the sandbox; worker apply and destroy of a per-app stack in the workloads development account *(demo, 0029: in a throwaway VPC in the one account)*.
 - [ ] CI: build, test, lint and scan for Rust, TypeScript and infrastructure code, with an SBOM, a signed image and an infrastructure plan on every pull request.
 - [ ] CD to dev and staging, proven by a thin slice: the API answers `/readyz` after reaching the database, the web app renders a page from an authenticated API call, and the worker handles one SQS message, on ECS, ALB, CloudFront with WAF, RDS, S3, SQS, Secrets Manager and Cognito.
 - [ ] Observability baseline: logs, traces, metrics, alarms and one dashboard, with alerts reaching the owner.
 - [ ] Phase report.
-- [ ] **(Owner)** Create the AWS organisation and member accounts by the bootstrap runbook. Buy the domain.
+- [ ] **(Owner)** ~~Create the AWS organisation and member accounts~~ Sign up for one standalone AWS account on the Free plan by the bootstrap runbook (0029). Buy the domain.
 - [ ] **(Owner)** Sell the service by hand to at least three paying customers, review their critical changes personally, and log for every change whether it was critical, why, and how long the review took.
 
 Gate:
@@ -48,7 +50,7 @@ Gate:
 - A pull request runs every check automatically, and a failing check blocks the merge.
 - A merge to main reaches staging with no manual step.
 - A deliberately broken deploy rolls back by itself.
-- No long-lived cloud key exists anywhere. Security Hub shows no unaddressed critical or high finding.
+- No long-lived cloud key exists anywhere. Security Hub shows no unaddressed critical or high finding. *(Demo, 0029: AWS Config rules compliant and Checkov and Access Analyzer policy validation pass, since Security Hub is not available on the Free plan.)*
 - The spike findings are written down, and the owner has decided whether any changes the plan.
 - The decisions are recorded, and the owner's Phase 0 tasks are listed as done or open.
 
@@ -73,6 +75,8 @@ Gate: starting from sign-up, a tester adds a feature to the template app through
 ### Phase 2: Pipeline and hosting on AWS (6 to 8 weeks)
 
 Goal: a change reaches production on AWS and can be rolled back. Customer apps run in the workloads production account in `eu-north-1`.
+
+Precondition (0029): Shipsure is back on a multi-account AWS organisation (0008) before this phase hosts any customer app.
 
 - [ ] Manifest schema, validator (with property tests) and catalog entries for `services`, `web` (both kinds), `database`, `storage`, `secrets` and `env`.
 - [ ] AWS provider for the shared model: `validate_target`, `bootstrap_target`, `plan_app`, `apply_app` and `destroy_app`, with the per-app OpenTofu module and one state per app.
