@@ -1,6 +1,6 @@
 # 0021. Create the management account with "Sign up for AWS (advanced)"
 
-- Status: Accepted
+- Status: Superseded by [0029](0029-demo-build-one-free-account.md)
 - Date: 2026-12-18
 - Deciders: agent, under the approved M0.4 milestone (owner performs it)
 - Plan sections affected: none (implements [0008](0008-aws-account-structure.md))

@@ -1,6 +1,6 @@
 # 0022. Four member accounts for now; wl-dev deferred
 
-- Status: Accepted (temporary)
+- Status: Superseded by [0029](0029-demo-build-one-free-account.md)
 - Date: 2026-12-18
 - Deciders: owner
 - Plan sections affected: none; adjusts the timing in [0008](0008-aws-account-structure.md)

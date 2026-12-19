@@ -1,6 +1,6 @@
 # 0023. AWS foundations design (M0.5)
 
-- Status: Accepted (owner approved PR #6 and the first apply, 2026-12-18)
+- Status: Superseded by [0029](0029-demo-build-one-free-account.md) (was Accepted: owner approved PR #6 and the first apply, 2026-12-18)
 - Date: 2026-12-18
 - Deciders: owner
 - Implements: brief §7 Phase 0 step 5; decisions 0003, 0008, 0013, 0014, 0016, 0022

@@ -1,6 +1,6 @@
 # 0025. Thin slice on cheap temporary environments (M0.8)
 
-- Status: Accepted (owner, 2026-12-18). The domain is **deferred**: code is built now; the full thin slice deploys once a domain exists
+- Status: Accepted (owner, 2026-12-18). The domain is **deferred**: code is built now; the full thin slice deploys once a domain exists; account wiring amended by [0029](0029-demo-build-one-free-account.md)
 - Date: 2026-12-18
 - Deciders: owner
 - Implements: brief §7 Phase 0 step 8; decisions 0013 (budget), 0023 (foundations)

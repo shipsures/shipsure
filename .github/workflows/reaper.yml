@@ -16,6 +16,8 @@ env:
 
 jobs:
   reap:
+    # Runs only while an AWS account is bootstrapped (decision 0029).
+    if: vars.AWS_ACCOUNT_READY == 'true'
     strategy:
       fail-fast: false
       matrix:

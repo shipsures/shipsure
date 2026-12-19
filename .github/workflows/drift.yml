@@ -16,6 +16,8 @@ env:
 
 jobs:
   bootstrap:
+    # Runs only while an AWS account is bootstrapped (decision 0029).
+    if: vars.AWS_ACCOUNT_READY == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
