@@ -1,6 +1,6 @@
 # 0013. Development budget of about USD 60 per month
 
-- Status: Accepted: option A (owner, 2026-12-18)
+- Status: Accepted: option A (owner, 2026-12-18); amended by [0029](0029-demo-build-one-free-account.md): USD 15 per month on Free plan credits while the account is on the Free plan
 - Date: 2026-12-18
 - Deciders: owner
 - Plan sections affected: `19-build-roadmap.md` (Phase 0), `docs/phases/phase-0-plan.md`
