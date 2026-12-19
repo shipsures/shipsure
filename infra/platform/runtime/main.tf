@@ -29,26 +29,6 @@ provider "aws" {
   }
 }
 
-# CloudFront's web ACL must live in us-east-1 (the SCP region guardrail
-# allows WAF there).
-provider "aws" {
-  alias               = "us_east_1"
-  region              = "us-east-1"
-  allowed_account_ids = [var.account_id]
-
-  dynamic "assume_role" {
-    for_each = var.deploy_role_arn == "" ? [] : [var.deploy_role_arn]
-    content {
-      role_arn     = assume_role.value
-      session_name = "opentofu-platform-runtime"
-    }
-  }
-
-  default_tags {
-    tags = local.tags
-  }
-}
-
 data "terraform_remote_state" "base" {
   backend = "s3"
   config = {
@@ -59,8 +39,7 @@ data "terraform_remote_state" "base" {
 }
 
 module "runtime" {
-  source    = "../../modules/platform-runtime"
-  providers = { aws = aws, aws.us_east_1 = aws.us_east_1 }
+  source = "../../modules/platform-runtime"
 
   environment = var.environment
   images      = var.images

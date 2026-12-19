@@ -33,9 +33,17 @@
 - `tofu plan` against the new account with the owner's `aws login` profile: **114 to add, 0 to change, 0 to destroy**. Nothing was applied.
 - `delete-default-vpcs.py` dry run: it would delete the default VPC (3 subnets, 1 internet gateway, nothing attached). Not run.
 
+**First apply (owner ran it, 2026-12-19)**
+- About 108 of the 114 resources were created, all in eu-north-1.
+- The six in us-east-1 (the sign-in, IAM and Organizations alert rules and their topic) were refused: "explicit deny in a service control policy" from AWS's own organisation. A dry run confirms the account may create nothing outside eu-north-1.
+- Decision 0030:
+  - those alerts now come from the trail's CloudWatch Logs group (metric filters and alarms);
+  - the runtime WAF moves from CloudFront to the ALB (regional);
+  - the CI boundary allows eu-north-1 only.
+- Follow-up plan: 11 to add, 5 to change, 0 to destroy. The drift it lists is only fields AWS filled in after the first apply (tags, attached policies).
+
 **Waiting for the owner**
-- Merge #32 (decision 0029). This pull request depends on it.
-- Approve the first bootstrap apply. It runs once from the owner's machine (decision 0023's exception).
+- Apply the follow-up plan (decision 0030).
 - Approve deleting the default VPC.
 - Turn on root MFA (Config rule `shipsure-root-mfa`; `get-account-summary` shows `AccountMFAEnabled: 0`).
 

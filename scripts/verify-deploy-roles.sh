@@ -59,6 +59,7 @@ check allow "pass a runtime role to ECS tasks"             iam:PassRole "${RT}/t
 check allow "create an ECS cluster"                        ecs:CreateCluster "*"
 check deny  "create an ECS cluster in eu-west-1"           ecs:CreateCluster "*" eu-west-1
 check deny  "create a queue in us-east-1"                  sqs:CreateQueue "*" us-east-1
-check allow "create the CloudFront WAF in us-east-1"       wafv2:CreateWebACL "*" us-east-1
+check deny  "create a WAF in us-east-1"                    wafv2:CreateWebACL "*" us-east-1
+check allow "create a regional WAF in eu-north-1"         wafv2:CreateWebACL "*"
 check allow "create this environment's bucket"             s3:CreateBucket "arn:aws:s3:::shipsure-${env_name}-objects-x"
 exit "$failed"

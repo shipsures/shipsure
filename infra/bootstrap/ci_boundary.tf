@@ -7,7 +7,8 @@
 # own policy allows. It caps that: no IAM users or keys, no organisation,
 # Control Tower or account changes (they would end the Free plan credits),
 # no stopping the trail or Config, no weakening the state and log buckets,
-# no changing the guardrails, and no regional work outside eu-north-1.
+# no changing the guardrails, and no regional work outside eu-north-1
+# (AWS's own organisation enforces the same, decision 0030).
 
 resource "aws_iam_policy" "ci_boundary" {
   name        = local.ci_boundary_name

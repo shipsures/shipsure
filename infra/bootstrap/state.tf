@@ -62,6 +62,27 @@ data "aws_iam_policy_document" "state_key" {
       values   = [local.account]
     }
   }
+  statement {
+    sid = "CloudWatchLogsForTheTrailGroup"
+    actions = [
+      "kms:Encrypt*",
+      "kms:Decrypt*",
+      "kms:ReEncrypt*",
+      "kms:GenerateDataKey*",
+      "kms:Describe*",
+    ]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["logs.${var.region}.amazonaws.com"]
+    }
+    condition {
+      test     = "ArnEquals"
+      variable = "kms:EncryptionContext:aws:logs:arn"
+      values   = ["arn:${local.partition}:logs:${var.region}:${local.account}:log-group:/shipsure/cloudtrail"]
+    }
+  }
+
   # AWS Config delivers through its service-linked role, which may not exist
   # yet when the key is created, so it is matched by ARN pattern.
   statement {
@@ -91,7 +112,7 @@ data "aws_iam_policy_document" "state_key" {
 }
 
 resource "aws_kms_key" "state" {
-  description             = "Encrypts OpenTofu state, the CloudTrail trail and AWS Config history."
+  description             = "Encrypts OpenTofu state, the CloudTrail trail (S3 and CloudWatch Logs) and AWS Config history."
   enable_key_rotation     = true
   deletion_window_in_days = 30
   policy                  = data.aws_iam_policy_document.state_key.json

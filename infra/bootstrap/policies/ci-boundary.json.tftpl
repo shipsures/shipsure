@@ -106,7 +106,6 @@
       "Sid": "StayInTheRegion",
       "Effect": "Deny",
       "NotAction": [
-        "acm:*",
         "budgets:*",
         "ce:*",
         "cloudfront:*",
@@ -118,40 +117,11 @@
         "s3:GetAccountPublic*",
         "s3:ListAllMyBuckets",
         "sts:*",
-        "support:*",
-        "wafv2:*"
+        "support:*"
       ],
       "Resource": "*",
       "Condition": {
-        "StringNotEquals": { "aws:RequestedRegion": ["${region}", "us-east-1"] }
-      }
-    },
-    {
-      "Sid": "InUsEast1OnlyEdgeAndReads",
-      "Effect": "Deny",
-      "NotAction": [
-        "acm:*",
-        "budgets:*",
-        "ce:*",
-        "cloudfront:*",
-        "freetier:*",
-        "health:*",
-        "iam:*",
-        "pricing:*",
-        "route53:*",
-        "s3:GetAccountPublic*",
-        "s3:ListAllMyBuckets",
-        "sts:*",
-        "support:*",
-        "wafv2:*",
-        "events:Describe*",
-        "events:List*",
-        "sns:Get*",
-        "sns:List*"
-      ],
-      "Resource": "*",
-      "Condition": {
-        "StringEquals": { "aws:RequestedRegion": ["us-east-1"] }
+        "StringNotEquals": { "aws:RequestedRegion": ["${region}"] }
       }
     }
   ]

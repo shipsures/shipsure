@@ -11,15 +11,3 @@ provider "aws" {
     tags = merge(local.base_tags, { environment = "shared" })
   }
 }
-
-# Console sign-in, IAM and Organizations events are delivered to EventBridge
-# in us-east-1 only, so the alerts for them live there (alerts.tf).
-provider "aws" {
-  alias               = "us_east_1"
-  region              = "us-east-1"
-  allowed_account_ids = [var.account_id]
-
-  default_tags {
-    tags = merge(local.base_tags, { environment = "shared" })
-  }
-}

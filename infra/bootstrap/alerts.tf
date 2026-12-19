@@ -1,13 +1,18 @@
 # Security alerts to the owner (decision 0029: GuardDuty, Security Hub and
-# Access Analyzer are not on the Free plan). EventBridge rules match the
-# CloudTrail management events that matter and email the owner through SNS.
-# Console sign-in, IAM and Organizations events arrive in us-east-1 only, so
-# those rules and their topic live there; the rest live in eu-north-1.
-# Each SNS subscription needs a one-time confirmation click in the email.
+# Access Analyzer are not on the Free plan; decision 0030: the account can
+# create nothing outside eu-north-1).
 #
-# The topics are not encrypted with a customer key: the messages hold only
-# event names, ARNs and the caller, and a key per Region would cost more
-# than the rest of the alerting.
+# - Regional events (trail, Config, security groups, KMS) are matched by
+#   EventBridge rules in eu-north-1.
+# - Console sign-in, IAM and Organizations events reach EventBridge only in
+#   us-east-1, where AWS's organisation lets the account create nothing. The
+#   multi-Region trail does record them, so the trail is also sent to a
+#   CloudWatch Logs group here, and metric filters with alarms watch it (the
+#   CIS benchmark's own method).
+#
+# Both paths email the owner through one SNS topic. The subscription needs a
+# one-time confirmation click in the email. The topic is not encrypted with
+# a customer key: messages hold only event names, ARNs and alarm names.
 
 locals {
   # Changes made by the CI roles are reviewed in pull requests; alerts are
@@ -27,49 +32,6 @@ locals {
     caller = "$.detail.userIdentity.arn"
     region = "$.detail.awsRegion"
     time   = "$.detail.eventTime"
-  }
-
-  global_alert_rules = {
-    root-sign-in = {
-      description = "The root user signed in."
-      pattern = {
-        "detail-type" = ["AWS Console Sign In via CloudTrail"]
-        detail        = { userIdentity = { type = ["Root"] } }
-      }
-    }
-    sign-in-without-mfa = {
-      description = "A console sign-in without MFA."
-      pattern = {
-        "detail-type" = ["AWS Console Sign In via CloudTrail"]
-        detail        = { additionalEventData = { MFAUsed = ["No"] }, responseElements = { ConsoleLogin = ["Success"] } }
-      }
-    }
-    iam-change-outside-ci = {
-      description = "IAM users, keys, roles, policies or boundaries changed by someone other than CI."
-      pattern = {
-        source        = ["aws.iam"]
-        "detail-type" = ["AWS API Call via CloudTrail"]
-        detail = merge(local.not_ci, {
-          eventName = [
-            "CreateUser", "CreateAccessKey", "CreateLoginProfile", "UpdateLoginProfile",
-            "AttachUserPolicy", "PutUserPolicy", "AddUserToGroup",
-            "CreateRole", "DeleteRole", "UpdateAssumeRolePolicy",
-            "AttachRolePolicy", "DetachRolePolicy", "PutRolePolicy", "DeleteRolePolicy",
-            "PutRolePermissionsBoundary", "DeleteRolePermissionsBoundary",
-            "CreatePolicyVersion", "SetDefaultPolicyVersion", "DeletePolicy",
-            "CreateOpenIDConnectProvider", "UpdateOpenIDConnectProviderThumbprint", "CreateSAMLProvider",
-          ]
-        })
-      }
-    }
-    organisation-change = {
-      description = "Any Organizations or Control Tower write: it would end the Free plan credits (decision 0029)."
-      pattern = {
-        source        = ["aws.organizations", "aws.controltower"]
-        "detail-type" = ["AWS API Call via CloudTrail"]
-        detail        = { readOnly = [false] }
-      }
-    }
   }
 
   regional_alert_rules = {
@@ -115,70 +77,10 @@ locals {
   alert_template = "\"Shipsure security alert: <event> by <caller> in <region> at <time>.\""
 }
 
-# --- us-east-1: sign-in, IAM, Organizations ---------------------------------
-
-resource "aws_sns_topic" "alerts_global" {
-  #checkov:skip=CKV_AWS_26:Messages hold only event names and ARNs; see the note at the top of this file
-  provider = aws.us_east_1
-  name     = "shipsure-security-alerts"
-}
-
-data "aws_iam_policy_document" "alerts_global" {
-  statement {
-    sid       = "EventBridgePublish"
-    actions   = ["sns:Publish"]
-    resources = [aws_sns_topic.alerts_global.arn]
-    principals {
-      type        = "Service"
-      identifiers = ["events.amazonaws.com"]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "aws:SourceAccount"
-      values   = [local.account]
-    }
-  }
-}
-
-resource "aws_sns_topic_policy" "alerts_global" {
-  provider = aws.us_east_1
-  arn      = aws_sns_topic.alerts_global.arn
-  policy   = data.aws_iam_policy_document.alerts_global.json
-}
-
-resource "aws_sns_topic_subscription" "alerts_global" {
-  provider  = aws.us_east_1
-  topic_arn = aws_sns_topic.alerts_global.arn
-  protocol  = "email"
-  endpoint  = var.alert_email
-}
-
-resource "aws_cloudwatch_event_rule" "alerts_global" {
-  provider = aws.us_east_1
-  for_each = local.global_alert_rules
-
-  name          = "shipsure-${each.key}"
-  description   = each.value.description
-  event_pattern = jsonencode(each.value.pattern)
-}
-
-resource "aws_cloudwatch_event_target" "alerts_global" {
-  provider = aws.us_east_1
-  for_each = local.global_alert_rules
-
-  rule = aws_cloudwatch_event_rule.alerts_global[each.key].name
-  arn  = aws_sns_topic.alerts_global.arn
-
-  input_transformer {
-    input_paths    = local.alert_paths
-    input_template = local.alert_template
-  }
-}
-
 # --- eu-north-1: trail, Config, network, keys --------------------------------
 
 resource "aws_sns_topic" "alerts" {
-  #checkov:skip=CKV_AWS_26:Messages hold only event names and ARNs; see the note at the top of this file
+  #checkov:skip=CKV_AWS_26:Messages hold only event names, ARNs and alarm names; see the note at the top of this file
   name = "shipsure-security-alerts"
 }
 
@@ -201,7 +103,7 @@ data "aws_iam_policy_document" "alerts" {
 
 resource "aws_sns_topic_policy" "alerts" {
   arn    = aws_sns_topic.alerts.arn
-  policy = data.aws_iam_policy_document.alerts.json
+  policy = data.aws_iam_policy_document.alerts_from_alarms.json
 }
 
 resource "aws_sns_topic_subscription" "alerts" {
@@ -227,5 +129,125 @@ resource "aws_cloudwatch_event_target" "alerts" {
   input_transformer {
     input_paths    = local.alert_paths
     input_template = local.alert_template
+  }
+}
+
+# --- Trail to CloudWatch Logs: sign-in, IAM, Organizations -------------------
+
+resource "aws_cloudwatch_log_group" "trail" {
+  name              = "/shipsure/cloudtrail"
+  retention_in_days = 90
+  kms_key_id        = aws_kms_key.state.arn
+}
+
+data "aws_iam_policy_document" "trail_to_logs_trust" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudtrail.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceArn"
+      values   = [local.trail_arn]
+    }
+  }
+}
+
+resource "aws_iam_role" "trail_to_logs" {
+  name               = "shipsure-cloudtrail-to-logs"
+  description        = "Lets the account trail write to its CloudWatch Logs group."
+  assume_role_policy = data.aws_iam_policy_document.trail_to_logs_trust.json
+}
+
+data "aws_iam_policy_document" "trail_to_logs" {
+  statement {
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.trail.arn}:log-stream:*"]
+  }
+}
+
+resource "aws_iam_role_policy" "trail_to_logs" {
+  name   = "write-trail-log-group"
+  role   = aws_iam_role.trail_to_logs.id
+  policy = data.aws_iam_policy_document.trail_to_logs.json
+}
+
+locals {
+  # Callers that are not the CI roles: root, IAM users, or a role session
+  # whose role name does not start with shipsure-ci-.
+  not_ci_filter = "($.userIdentity.type = \"Root\") || ($.userIdentity.type = \"IAMUser\") || ($.userIdentity.sessionContext.sessionIssuer.userName != \"${local.ci_role_prefix}*\")"
+
+  trail_alarms = {
+    root-sign-in = {
+      description = "The root user signed in or used the account."
+      pattern     = "{ $.userIdentity.type = \"Root\" && $.userIdentity.invokedBy NOT EXISTS && $.eventType != \"AwsServiceEvent\" }"
+    }
+    sign-in-without-mfa = {
+      description = "A console sign-in without MFA."
+      pattern     = "{ ($.eventName = \"ConsoleLogin\") && ($.additionalEventData.MFAUsed != \"Yes\") && ($.responseElements.ConsoleLogin = \"Success\") && ($.userIdentity.type != \"AssumedRole\") }"
+    }
+    iam-change-outside-ci = {
+      description = "IAM users, keys, roles, policies, boundaries or identity providers changed by someone other than CI."
+      pattern     = "{ ($.eventSource = \"iam.amazonaws.com\") && (($.eventName = \"Create*\") || ($.eventName = \"Delete*\") || ($.eventName = \"Attach*\") || ($.eventName = \"Detach*\") || ($.eventName = \"Put*\") || ($.eventName = \"Update*\") || ($.eventName = \"Add*\") || ($.eventName = \"SetDefaultPolicyVersion\")) && (${local.not_ci_filter}) }"
+    }
+    organisation-change = {
+      description = "Any Organizations or Control Tower write: it would end the Free plan credits (decision 0029)."
+      pattern     = "{ (($.eventSource = \"organizations.amazonaws.com\") || ($.eventSource = \"controltower.amazonaws.com\")) && ($.readOnly IS FALSE) }"
+    }
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "trail" {
+  for_each = local.trail_alarms
+
+  name           = "shipsure-${each.key}"
+  log_group_name = aws_cloudwatch_log_group.trail.name
+  pattern        = each.value.pattern
+
+  metric_transformation {
+    name          = each.key
+    namespace     = "Shipsure/Security"
+    value         = "1"
+    default_value = "0"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "trail" {
+  for_each = local.trail_alarms
+
+  alarm_name          = "shipsure-${each.key}"
+  alarm_description   = each.value.description
+  namespace           = "Shipsure/Security"
+  metric_name         = each.key
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+
+  depends_on = [aws_cloudwatch_log_metric_filter.trail]
+}
+
+# CloudWatch alarms publish to the topic as well as EventBridge.
+data "aws_iam_policy_document" "alerts_from_alarms" {
+  source_policy_documents = [data.aws_iam_policy_document.alerts.json]
+
+  statement {
+    sid       = "CloudWatchAlarmsPublish"
+    actions   = ["sns:Publish"]
+    resources = [aws_sns_topic.alerts.arn]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudwatch.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account]
+    }
   }
 }

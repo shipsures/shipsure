@@ -143,15 +143,21 @@ def budgets():
 
 
 def alert_subscriptions():
-    out = []
-    for region in ("eu-north-1", "us-east-1"):
-        topic = f"arn:aws:sns:{region}:{ACCOUNT}:shipsure-security-alerts"
-        subs = aws("sns", "list-subscriptions-by-topic", "--topic-arn", topic, region=region)["Subscriptions"]
-        if not subs:
-            return "FAIL", f"no subscription in {region}"
-        if any(s["SubscriptionArn"] == "PendingConfirmation" for s in subs):
-            out.append(region)
-    return ("WAIT", f"confirm the email for {out}") if out else ("PASS", "")
+    topic = f"arn:aws:sns:eu-north-1:{ACCOUNT}:shipsure-security-alerts"
+    subs = aws("sns", "list-subscriptions-by-topic", "--topic-arn", topic)["Subscriptions"]
+    if not subs:
+        return "FAIL", "no subscription"
+    if any(s["SubscriptionArn"] == "PendingConfirmation" for s in subs):
+        return "WAIT", "confirm the subscription email"
+    return "PASS", ""
+
+
+def trail_alarms():
+    alarms = aws("cloudwatch", "describe-alarms", "--alarm-name-prefix", "shipsure-")["MetricAlarms"]
+    names = {a["AlarmName"] for a in alarms}
+    want = {"shipsure-root-sign-in", "shipsure-sign-in-without-mfa", "shipsure-iam-change-outside-ci", "shipsure-organisation-change"}
+    missing = sorted(want - names)
+    return ("PASS", "") if not missing else ("FAIL", f"missing {missing}")
 
 
 def no_default_vpc():
@@ -172,7 +178,8 @@ check("AWS Config recording", config_recording)
 check("AWS Config rules compliant (Phase 0 gate, decision 0029)", config_rules)
 check("CI roles carry the CI boundary", ci_boundaries)
 check("Budget ignores credits; brake action present", budgets)
-check("Security alert email subscriptions confirmed", alert_subscriptions)
+check("Security alert email subscription confirmed", alert_subscriptions)
+check("Sign-in, IAM and Organizations alarms on the trail log", trail_alarms)
 check("No default VPC in eu-north-1", no_default_vpc)
 
 raise SystemExit(1 if "FAIL" in results else 0)

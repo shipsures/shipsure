@@ -215,7 +215,6 @@ resource "aws_s3_bucket_policy" "logs" {
 }
 
 resource "aws_cloudtrail" "account" {
-  #checkov:skip=CKV2_AWS_10:No CloudWatch Logs copy (cost, decision 0029); EventBridge receives the management events for the alerts
   #checkov:skip=CKV_AWS_252:No SNS notification per log file; security events are alerted through alerts.tf
   name                          = local.trail_name
   s3_bucket_name                = aws_s3_bucket.logs.id
@@ -224,5 +223,10 @@ resource "aws_cloudtrail" "account" {
   enable_log_file_validation    = true
   kms_key_id                    = aws_kms_key.state.arn
 
-  depends_on = [aws_s3_bucket_policy.logs]
+  # Also to CloudWatch Logs, where the sign-in and IAM alarms watch it
+  # (alerts.tf, decision 0030).
+  cloud_watch_logs_group_arn = "${aws_cloudwatch_log_group.trail.arn}:*"
+  cloud_watch_logs_role_arn  = aws_iam_role.trail_to_logs.arn
+
+  depends_on = [aws_s3_bucket_policy.logs, aws_iam_role_policy.trail_to_logs]
 }
