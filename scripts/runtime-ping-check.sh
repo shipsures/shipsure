@@ -21,7 +21,11 @@ task="$(aws ecs run-task --cluster "$cluster" --task-definition "$task_definitio
 [ -n "$task" ] && [ "$task" != "None" ] || { echo "the ping task did not start" >&2; exit 1; }
 aws ecs wait tasks-stopped --cluster "$cluster" --tasks "$task"
 code="$(aws ecs describe-tasks --cluster "$cluster" --tasks "$task" --query 'tasks[0].containers[0].exitCode' --output text)"
-[ "$code" = "0" ] || { echo "the ping task failed: exit ${code}" >&2; exit 1; }
+if [ "$code" != "0" ]; then
+  echo "the ping task failed: exit ${code}" >&2
+  bash "$(dirname "$0")/task-log.sh" "$cluster" "$task" >&2
+  exit 1
+fi
 
 id="$(aws logs get-log-events --log-group-name "$log_group" --log-stream-name "worker/worker/${task##*/}" \
   --query 'events[].message' --output text | grep -o '"message_id":"[0-9a-f-]\{36\}"' | head -1 | cut -d'"' -f4)"
@@ -37,5 +41,7 @@ for attempt in $(seq 1 24); do
   fi
   sleep 5
 done
-echo "the worker did not handle ping ${id} within 2 minutes" >&2
+echo "the worker did not handle ping ${id} within 2 minutes; recent worker log:" >&2
+aws logs filter-log-events --log-group-name "$log_group" --start-time "$since" --max-items 40 \
+  --query 'events[].message' --output text | tr '\t' '\n' | tail -40 | sed -E 's/[0-9]{12}/<id>/g' >&2
 exit 1

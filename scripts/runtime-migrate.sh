@@ -24,7 +24,8 @@ aws ecs wait tasks-stopped --cluster "$cluster" --tasks "$task"
 read -r code reason < <(aws ecs describe-tasks --cluster "$cluster" --tasks "$task" \
   --query 'tasks[0].[containers[0].exitCode, stoppedReason]' --output text)
 if [ "$code" != "0" ]; then
-  echo "migration failed: exit ${code} (${reason}); see the migrate log group" >&2
+  echo "migration failed: exit ${code} (${reason})" >&2
+  bash "$(dirname "$0")/task-log.sh" "$cluster" "$task" >&2
   exit 1
 fi
 echo "migration complete"

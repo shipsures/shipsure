@@ -136,3 +136,64 @@ fn connection_settings_never_print_secrets() {
         assert!(!printed.contains("hunter2-secret"), "{printed}");
     }
 }
+
+/// Migrations must run as a role like the RDS master user: CREATEROLE and
+/// database owner, but not a superuser and without BYPASSRLS or REPLICATION.
+/// (The first staging deploy failed here: PostgreSQL 16+ refuses
+/// `ALTER ROLE ... NOSUPERUSER NOBYPASSRLS` from such a role.)
+#[tokio::test]
+async fn migrations_run_as_a_non_superuser_like_rds() {
+    let db = TestDatabase::start().expect("database");
+    let root = lazy_pool(&config(db.url.clone())).expect("pool");
+    for statement in [
+        "CREATE ROLE migrator LOGIN PASSWORD 'migrator' CREATEROLE NOSUPERUSER NOBYPASSRLS NOREPLICATION",
+        "CREATE DATABASE shipsure OWNER migrator",
+    ] {
+        sqlx::raw_sql(statement)
+            .execute(&root)
+            .await
+            .expect(statement);
+    }
+    let migrator = lazy_pool(&PoolConfig {
+        connect: shipsure_db::Connect::Parts {
+            host: "127.0.0.1".to_owned(),
+            port: db.port,
+            database: "shipsure".to_owned(),
+            user: "migrator".to_owned(),
+            password: "migrator".to_owned(),
+        },
+        ..config(String::new())
+    })
+    .expect("migrator pool");
+    migrate(&migrator).await.expect("migrate as non-superuser");
+    shipsure_db::set_app_role_password(&migrator, "app password")
+        .await
+        .expect("password as non-superuser");
+    migrate(&migrator).await.expect("migrate again");
+
+    let flags: (bool, bool, bool, bool, bool, bool) = sqlx::query_as(
+        "SELECT rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, rolreplication, rolinherit FROM pg_roles WHERE rolname = $1",
+    )
+    .bind(shipsure_db::APP_ROLE)
+    .fetch_one(&migrator)
+    .await
+    .expect("role");
+    assert_eq!(flags, (false, false, false, false, false, false));
+}
+
+/// A pre-existing application role with a dangerous attribute stops the
+/// migration instead of being trusted (fail closed).
+#[tokio::test]
+async fn migrations_refuse_an_over_privileged_app_role() {
+    let db = TestDatabase::start().expect("database");
+    let root = lazy_pool(&config(db.url.clone())).expect("pool");
+    sqlx::raw_sql("CREATE ROLE shipsure_app NOLOGIN NOINHERIT BYPASSRLS")
+        .execute(&root)
+        .await
+        .expect("create role");
+    let err = migrate(&root).await.expect_err("must refuse");
+    assert!(
+        format!("{err:?}").contains("attribute it must not have"),
+        "unexpected error: {err:?}"
+    );
+}
