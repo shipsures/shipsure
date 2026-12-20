@@ -1,5 +1,5 @@
 # Pinned stable Rust (checked against static.rust-lang.org 2026-12-18). Decision 0020.
 [toolchain]
 channel = "1.100.1"
-components = ["rustfmt", "clippy"]
+components = ["rustfmt", "clippy", "llvm-tools-preview"] # llvm-tools: coverage (cargo-llvm-cov)
 profile = "minimal"

@@ -30,6 +30,7 @@ zizmor = "1.33.1"         # GitHub Actions security linter
 syft = "1.58.0"           # SBOM for container images (Anchore)
 grype = "0.124.0"         # container image vulnerability scan (Anchore)
 cosign = "3.1.7"          # keyless image signing and verification (decision 0028)
+"github:taiki-e/cargo-llvm-cov" = "0.9.4" # line coverage for the Rust workspace (AGENTS.md §6 thresholds)
 "cargo:sqlx-cli" = { version = "0.9.1", features = "postgres,rustls", default-features = false } # query cache for compile-time-checked SQL
 
 [tasks.setup]
