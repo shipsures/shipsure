@@ -37,9 +37,10 @@ variable "base_state" {
 variable "images" {
   description = "Image references by service, pinned by digest."
   type = object({
-    api    = string
-    worker = string
-    web    = string
+    api       = string
+    worker    = string
+    web       = string
+    collector = string
   })
 }
 

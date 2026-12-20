@@ -11,9 +11,10 @@ variable "environment" {
 variable "images" {
   description = "Image references by service, pinned by digest (repository@sha256:...)."
   type = object({
-    api    = string
-    worker = string
-    web    = string
+    api       = string
+    worker    = string
+    web       = string
+    collector = string
   })
 
   validation {
@@ -45,4 +46,10 @@ variable "postgres_version" {
   description = "RDS PostgreSQL engine version."
   type        = string
   default     = "18.7"
+}
+
+variable "github_repository" {
+  description = "Repository whose docs/runbooks the alarms link to (public, decision 0016)."
+  type        = string
+  default     = "shipsures/shipsure"
 }

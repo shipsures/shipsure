@@ -90,6 +90,7 @@ jobs:
       api: ${{ steps.push.outputs.api }}
       worker: ${{ steps.push.outputs.worker }}
       web: ${{ steps.push.outputs.web }}
+      collector: ${{ steps.push.outputs.collector }}
     steps:
       - name: Refuse anything but main
         if: github.ref != 'refs/heads/main'
@@ -106,7 +107,7 @@ jobs:
           env: false
       - name: Build images
         run: |
-          for service in api worker web; do
+          for service in api worker web collector; do
             docker build --target "$service" -t "shipsure-${service}:build" .
           done
       - name: Fetch vulnerability database
@@ -121,7 +122,7 @@ jobs:
       - name: SBOM and scan
         run: |
           mkdir -p sbom
-          for service in api worker web; do
+          for service in api worker web collector; do
             syft scan "docker:shipsure-${service}:build" -q -o "spdx-json=sbom/${service}.spdx.json"
             grype "sbom:sbom/${service}.spdx.json" --fail-on high -o table
           done
@@ -143,7 +144,7 @@ jobs:
           aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY" > /dev/null
           # Tags are immutable in ECR; the run id keeps a re-run from colliding.
           tag="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          for service in api worker web; do
+          for service in api worker web collector; do
             repo="${REGISTRY}/shipsure-${service}"
             docker tag "shipsure-${service}:build" "${repo}:${tag}"
             docker push -q "${repo}:${tag}" > /dev/null
@@ -187,6 +188,7 @@ jobs:
           API: ${{ needs.images.outputs.api }}
           WORKER: ${{ needs.images.outputs.worker }}
           WEB: ${{ needs.images.outputs.web }}
+          COLLECTOR: ${{ needs.images.outputs.collector }}
         run: bash ../../../scripts/runtime-settings.sh
       - name: Assume the deploy role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3

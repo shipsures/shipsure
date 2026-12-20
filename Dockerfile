@@ -4,6 +4,7 @@
 #   docker build --target api -t shipsure-api .
 #   docker build --target worker -t shipsure-worker .
 #   docker build --target web -t shipsure-web .
+#   docker build --target collector -t shipsure-collector .
 # The binaries are fully static (musl), so the runtime image is distroless
 # "static": no C library, no shell, no package manager; non-root user 65532.
 # A glibc-based runtime carried unfixed high CVEs in glibc and libgcc
@@ -88,3 +89,22 @@ USER 65532:65532
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/local/bin/node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 ENTRYPOINT ["/usr/local/bin/node", "apps/web/server.js"]
+
+# --- collector (OpenTelemetry sidecar, decision 0031) ----------------------
+# A minimal collector built with the OpenTelemetry Collector Builder from
+# infra/otel-collector/builder-config.yaml: OTLP receiver, batch and memory
+# limiter, OTLP/HTTP exporter, SigV4 signing, health check. AWS's ADOT image
+# carried 14 fixable high-severity findings on 2026-12-20. Static Go binary
+# on distroless "static", non-root, read-only root filesystem.
+FROM docker.io/library/golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS collector-build
+ENV CGO_ENABLED=0 GOFLAGS=-trimpath
+RUN go install go.opentelemetry.io/collector/cmd/builder@v0.167.0
+COPY infra/otel-collector/builder-config.yaml /build/builder-config.yaml
+RUN builder --config=/build/builder-config.yaml --ldflags="-s -w"
+
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS collector
+COPY --from=collector-build /build/out/otelcol-shipsure /usr/local/bin/otelcol
+COPY infra/otel-collector/config.yaml /etc/otelcol/config.yaml
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/otelcol"]
+CMD ["--config=/etc/otelcol/config.yaml"]

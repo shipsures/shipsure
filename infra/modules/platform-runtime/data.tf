@@ -56,9 +56,9 @@ resource "aws_db_instance" "this" {
   #checkov:skip=CKV_AWS_157:Single-AZ in dev and staging (decision 0025); Multi-AZ in production
   #checkov:skip=CKV_AWS_293:No deletion protection: the runtime is destroyed after each run (decision 0025)
   #checkov:skip=CKV_AWS_161:Password sign-in with secrets in Secrets Manager; IAM database authentication is a later improvement
-  #checkov:skip=CKV_AWS_118:Enhanced monitoring comes with the observability baseline (M0.9)
+  #checkov:skip=CKV_AWS_118:Enhanced Monitoring waits for production (Phase 4, decision 0031): it costs per instance-hour; standard RDS metrics cover the temporary environments
   #checkov:skip=CKV_AWS_353:Performance Insights is off to stay within the development budget
-  #checkov:skip=CKV2_AWS_30:Query logging comes with the observability baseline (M0.9)
+  #checkov:skip=CKV2_AWS_30:Query logging waits for production (Phase 4, decision 0031): test data only, and statement logs could carry personal data
   #checkov:skip=CKV2_AWS_60:Snapshots are not copied: test data only, destroyed after each run
   identifier                      = local.prefix
   engine                          = "postgres"

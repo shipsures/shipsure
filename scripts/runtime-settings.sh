@@ -3,7 +3,7 @@
 # Run from infra/platform/runtime. Reads:
 #   TFVARS, BACKEND   the environment's settings (GitHub environment secrets)
 #   ENVIRONMENT       dev or staging (checked against TFVARS)
-#   REGISTRY + API/WORKER/WEB   image registry and digests (deploy only)
+#   REGISTRY + API/WORKER/WEB/COLLECTOR   image registry and digests (deploy only)
 #   KEEP_HOURS        hours to keep the environment after the checks
 # Without digests (destroy, reaper) the images are placeholders: destroying
 # does not use them.
@@ -31,7 +31,7 @@ import datetime, json, os, re
 digest = re.compile(r"^sha256:[0-9a-f]{64}$")
 registry = os.environ.get("REGISTRY", "")
 images = {}
-for service in ("api", "worker", "web"):
+for service in ("api", "worker", "web", "collector"):
     value = os.environ.get(service.upper(), "")
     if registry and value:
         if not digest.match(value):

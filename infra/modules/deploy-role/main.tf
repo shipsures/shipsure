@@ -73,6 +73,14 @@ data "aws_iam_policy_document" "runtime_boundary" {
     }
   }
 
+  # The CloudWatch OTLP metrics endpoint (decision 0031) authorises
+  # PutMetricData against the account's metrics dataset, not a namespace.
+  statement {
+    sid       = "WriteOtlpMetrics"
+    actions   = ["cloudwatch:PutMetricData"]
+    resources = ["arn:${local.partition}:cloudwatch:${local.region}:${local.account}:dataset/*"]
+  }
+
   statement {
     sid       = "ReadThisEnvironmentsSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
