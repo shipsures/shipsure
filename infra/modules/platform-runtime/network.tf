@@ -203,7 +203,7 @@ resource "aws_vpc_security_group_ingress_rule" "endpoints_from_tasks" {
 # --- Interface endpoints (one AZ to save cost, decision 0025) ---------------
 
 resource "aws_vpc_endpoint" "interface" {
-  for_each = toset(["ecr.api", "ecr.dkr", "logs", "secretsmanager", "sqs"])
+  for_each = toset(["ecr.api", "ecr.dkr", "logs", "secretsmanager", "sqs", "xray", "monitoring"])
 
   vpc_id              = data.aws_vpc.this.id
   service_name        = "com.amazonaws.${local.region}.${each.key}"

@@ -127,6 +127,32 @@ resource "aws_iam_role_policy" "worker" {
   policy = data.aws_iam_policy_document.worker.json
 }
 
+# Traces and metrics, signed by the collector sidecar with the task role
+# (decision 0031). X-Ray writes have no resource-level permissions; the
+# CloudWatch OTLP endpoint checks PutMetricData against its dataset.
+data "aws_iam_policy_document" "telemetry" {
+  #checkov:skip=CKV_AWS_356:xray:PutTraceSegments and PutTelemetryRecords have no resource-level permissions
+  statement {
+    sid       = "Traces"
+    actions   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "OtlpMetrics"
+    actions   = ["cloudwatch:PutMetricData"]
+    resources = ["arn:${local.partition}:cloudwatch:${local.region}:${local.account}:dataset/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "telemetry" {
+  for_each = aws_iam_role.task
+
+  name   = "telemetry"
+  role   = each.value.id
+  policy = data.aws_iam_policy_document.telemetry.json
+}
+
 # --- Task definitions --------------------------------------------------------
 
 locals {
@@ -136,6 +162,19 @@ locals {
     privileged             = false
     linuxParameters        = { capabilities = { drop = ["ALL"] }, initProcessEnabled = false }
   }
+
+  # Every service sends traces and metrics to its collector sidecar on the
+  # task's loopback (decision 0031).
+  otel_env = [{ name = "OTEL_EXPORTER_OTLP_ENDPOINT", value = "http://127.0.0.1:4318" }]
+
+  # The collector is not essential: if it stops, the service keeps serving
+  # and only telemetry is lost.
+  collector = merge(local.hardening, {
+    name        = "collector"
+    image       = var.images.collector
+    essential   = false
+    environment = [{ name = "AWS_REGION", value = local.region }]
+  })
 
   containers = {
     api = merge(local.hardening, {
@@ -150,7 +189,7 @@ locals {
         { name = "COGNITO_CLIENT_ID", value = aws_cognito_user_pool_client.web.id },
         { name = "COGNITO_DOMAIN", value = var.base.cognito_domain },
         { name = "PUBLIC_ORIGIN", value = local.public_origin },
-      ])
+      ], local.otel_env)
       secrets = [
         { name = "DB_PASSWORD", valueFrom = local.secret_arns["db-app"] },
         { name = "COGNITO_CLIENT_SECRET", valueFrom = local.secret_arns["cognito-client"] },
@@ -166,7 +205,7 @@ locals {
         { name = "DB_USER", value = "shipsure_app" },
         { name = "QUEUE_URL", value = var.base.queue_url },
         { name = "AWS_REGION", value = local.region },
-      ])
+      ], local.otel_env)
       secrets     = [{ name = "DB_PASSWORD", valueFrom = local.secret_arns["db-app"] }]
       healthCheck = { command = ["/usr/local/bin/shipsure-worker", "healthcheck"], interval = 30, timeout = 5, retries = 3, startPeriod = 10 }
     })
@@ -188,16 +227,19 @@ locals {
       image        = var.images.web
       essential    = true
       portMappings = [{ containerPort = 3000, protocol = "tcp" }]
-      environment = [
+      environment = concat([
         { name = "API_INTERNAL_URL", value = "http://${aws_lb.this.dns_name}" },
         # Allowed as a form-action target so sign-out can reach Cognito's /logout.
         { name = "COGNITO_DOMAIN", value = var.base.cognito_domain },
-      ]
+      ], local.otel_env)
       healthCheck = { command = ["/usr/local/bin/node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval = 30, timeout = 5, retries = 3, startPeriod = 10 }
     })
   }
 
   task_role = { api = "api", worker = "worker", migrate = "worker", web = "web" }
+  # Long-running services get the collector sidecar; the one-off migration
+  # task does not.
+  with_collector = toset(["api", "worker", "web"])
 }
 
 resource "aws_ecs_task_definition" "this" {
@@ -216,16 +258,19 @@ resource "aws_ecs_task_definition" "this" {
     cpu_architecture        = "ARM64"
   }
 
-  container_definitions = jsonencode([merge(each.value, {
-    logConfiguration = {
-      logDriver = "awslogs"
-      options = {
-        awslogs-group         = aws_cloudwatch_log_group.service[each.key].name
-        awslogs-region        = local.region
-        awslogs-stream-prefix = each.key
+  container_definitions = jsonencode([
+    for c in concat([each.value], contains(local.with_collector, each.key) ? [local.collector] : []) :
+    merge(c, {
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = aws_cloudwatch_log_group.service[each.key].name
+          awslogs-region        = local.region
+          awslogs-stream-prefix = each.key
+        }
       }
-    }
-  })])
+    })
+  ])
 }
 
 # --- Services ---------------------------------------------------------------

@@ -180,7 +180,7 @@ data "aws_cloudfront_origin_request_policy" "all_viewer" {
 resource "aws_cloudfront_distribution" "this" {
   #checkov:skip=CKV_AWS_305:Dynamic application; there is no static root object
   #checkov:skip=CKV_AWS_68:The web ACL is on the ALB, the only origin, because the account cannot create the CloudFront-scoped one in us-east-1 (decision 0030)
-  #checkov:skip=CKV_AWS_86:Access logs come with the observability baseline (M0.9)
+  #checkov:skip=CKV_AWS_86:Access logs wait for production (Phase 4, decision 0031): they cost per request and add little to a temporary environment; WAF and ALB metrics cover it
   #checkov:skip=CKV_AWS_174:The default cloudfront.net certificate is used until the domain exists; it cannot set a minimum protocol version (decision 0026)
   #checkov:skip=CKV_AWS_310:No origin failover for a temporary environment with one origin
   #checkov:skip=CKV_AWS_374:No geo restriction: Swedish market first, but not Sweden only

@@ -10,6 +10,7 @@
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !apps/web/
+!infra/otel-collector/
 **/target/
 **/node_modules/
 **/.next/

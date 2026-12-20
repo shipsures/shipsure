@@ -1,0 +1,25 @@
+# OpenTelemetry Collector Builder manifest (decision 0031): a minimal
+# collector with only what the sidecar needs. AWS's ADOT image (v0.51.0) had
+# 14 fixable high-severity findings on 2026-12-20, which the image scan
+# blocks; a small build from current modules avoids them and is scanned and
+# signed like the platform's own images. Versions are pinned; bump them
+# together (one collector release train).
+dist:
+  name: otelcol-shipsure
+  description: Shipsure telemetry sidecar
+  output_path: /build/out
+  version: 0.167.0
+
+receivers:
+  - gomod: go.opentelemetry.io/collector/receiver/otlpreceiver v1.73.0
+processors:
+  - gomod: go.opentelemetry.io/collector/processor/batchprocessor v0.167.0
+  - gomod: go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.167.0
+exporters:
+  - gomod: go.opentelemetry.io/collector/exporter/otlphttpexporter v0.167.0
+extensions:
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/sigv4authextension v0.167.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/healthcheckextension v0.167.0
+providers:
+  - gomod: go.opentelemetry.io/collector/confmap/provider/fileprovider v1.73.0
+  - gomod: go.opentelemetry.io/collector/confmap/provider/envprovider v1.73.0

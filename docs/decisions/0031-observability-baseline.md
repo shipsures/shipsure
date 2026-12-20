@@ -79,3 +79,20 @@ One CloudWatch dashboard per environment, `shipsure-<env>`, in the runtime layer
 | CloudWatch agent as the sidecar instead of ADOT | Also supported. ADOT is the documented ECS path and is the plain OpenTelemetry collector, which keeps the configuration portable (hard rule 7 in spirit) |
 | Alarms on OTLP metrics | Not documented by AWS; the acceptance test must not depend on it |
 | A third-party observability service | Adds an external processor of telemetry; the brief names CloudWatch |
+
+## Amendment (2026-12-20, with the infrastructure change)
+
+Found while building; the owner reviews these in the pull request that makes them:
+
+1. **Our own minimal collector instead of AWS's ADOT image.** The ADOT collector v0.51.0 image (arm64) had **14 high-severity findings**, all fixed upstream but not in that image: Go standard library, `golang.org/x/net`, Apache Thrift, `klauspost/compress`, the collector's gRPC and HTTP config modules. The image scan blocks high findings, and weakening it is not an option. So the `collector` image is built in the `Dockerfile` with the OpenTelemetry Collector Builder v0.167.0 and Go 1.27.5, from `infra/otel-collector/builder-config.yaml`. It contains only:
+   - the OTLP receiver;
+   - the batch and memory-limiter processors;
+   - the OTLP/HTTP exporter;
+   - SigV4 auth;
+   - the health check.
+
+   It is built, scanned, signed and verified **like the platform images** (it is a fourth image in `images` and `deploy`), which is stronger than the digest pin planned above. Configuration: `infra/otel-collector/config.yaml`, loopback only.
+2. **Metrics permission.** The CloudWatch OTLP endpoint authorises `cloudwatch:PutMetricData` against `arn:aws:cloudwatch:<region>:<account>:dataset/*` (seen in the probe), not a namespace. The task roles' `telemetry` policy and the runtime boundary allow exactly that resource.
+3. **"Running tasks below desired"** needs Container Insights, which costs per task. Instead, `<service>-not-running` alarms when ECS reports no CPU samples for the service for 5 minutes (missing data counts as breaching).
+4. **`ERROR` log line alarms** cover `api` and `worker` (JSON logs, including the collector's). The Next.js server's logs are not structured yet. It gets them with its traces.
+

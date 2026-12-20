@@ -1,0 +1,57 @@
+# Collector sidecar configuration (decision 0031). Listens on the task's
+# loopback only; signs exports with the task role (SigV4) and sends traces to
+# the X-Ray OTLP endpoint and metrics to the CloudWatch OTLP endpoint, both
+# reached through interface endpoints in the runtime VPC. AWS_REGION comes
+# from the task definition.
+extensions:
+  health_check:
+    endpoint: 127.0.0.1:13133
+  sigv4auth/traces:
+    region: ${env:AWS_REGION}
+    service: xray
+  sigv4auth/metrics:
+    region: ${env:AWS_REGION}
+    service: monitoring
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 48
+    spike_limit_mib: 12
+  batch:
+    timeout: 5s
+
+exporters:
+  otlp_http/traces:
+    traces_endpoint: https://xray.${env:AWS_REGION}.amazonaws.com/v1/traces
+    auth:
+      authenticator: sigv4auth/traces
+    compression: gzip
+  otlp_http/metrics:
+    metrics_endpoint: https://monitoring.${env:AWS_REGION}.amazonaws.com/v1/metrics
+    auth:
+      authenticator: sigv4auth/metrics
+    compression: gzip
+
+service:
+  extensions: [health_check, sigv4auth/traces, sigv4auth/metrics]
+  telemetry:
+    logs:
+      encoding: json
+    metrics:
+      level: none
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/traces]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/metrics]
