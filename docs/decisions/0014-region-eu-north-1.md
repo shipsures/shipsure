@@ -1,6 +1,6 @@
 # 0014. Region: eu-north-1 (Stockholm)
 
-- Status: Accepted, with one check outstanding (AgentCore Runtime)
+- Status: Accepted; the AgentCore Runtime check is answered: available in eu-north-1 (spike S2, 2026-12-20, `docs/phases/phase-0-spikes.md`)
 - Date: 2026-12-18
 - Deciders: owner (Swedish market), agent (region choice)
 - Plan sections affected: `13-hosting-models-isolation-and-regions.md`, `08-builder-chat-agent-and-build-sandbox.md`

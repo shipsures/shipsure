@@ -50,7 +50,7 @@ Each option and why it was not chosen.
 | [0011](0011-owner-answers-phase-0.md) | Owner answers to the Phase 0 questions | Accepted |
 | [0012](0012-swedish-market-first.md) | Swedish market first | Accepted |
 | [0013](0013-development-budget.md) | Development budget of about USD 60 per month: ephemeral environments | Accepted, amended by 0029 |
-| [0014](0014-region-eu-north-1.md) | Region: eu-north-1 (Stockholm) | Accepted, AgentCore check open |
+| [0014](0014-region-eu-north-1.md) | Region: eu-north-1 (Stockholm) | Accepted (AgentCore confirmed by spike S2) |
 | [0015](0015-product-name-shipsure.md) | Product name: Shipsure | Accepted, trademark check open |
 | [0016](0016-public-repository.md) | The platform repository is public | Accepted |
 | [0017](0017-business-documents-private.md) | Business documents stay out of the public repository | Accepted |
@@ -83,7 +83,7 @@ This is the live status of every owner decision. Keep it here only. Numbers foll
 | 5 | Platform sign-in | Resolved | Amazon Cognito ([0006](0006-platform-sign-in-cognito.md)) | — |
 | 6 | First customer segment | Resolved | Agencies and freelancers in Sweden ([0011](0011-owner-answers-phase-0.md)) | — |
 | 7 | Agent SDK and model provider | Resolved | Claude Agent SDK behind the model proxy ([0001](0001-platform-stack.md)) | — |
-| 8 | First AWS region | Resolved, one check open | `eu-north-1` Stockholm; confirm AgentCore Runtime there ([0014](0014-region-eu-north-1.md)) | Phase 0 (M0.6) |
+| 8 | First AWS region | Resolved | `eu-north-1` Stockholm; AgentCore Runtime available there (spike S2, [0014](0014-region-eu-north-1.md)) | — |
 | 9 | Repositories for lower tiers | Recommended | A platform-owned GitHub organisation. Whether customer repositories live in `shipsures` or a separate organisation is decided in the Phase 1 plan | Phase 1 |
 | 10 | Review response targets | Open | Owner decision (details kept privately) | Phase 4 |
 | 11 | Prices and allowances | Open (Owner) | Owner decision (details kept privately) | Phase 4 |
