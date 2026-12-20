@@ -3,6 +3,7 @@
 //! database answers) for the load balancer and ECS.
 #![forbid(unsafe_code)]
 
+use shipsure_telemetry::metrics::WorkerMetrics;
 use std::{env, sync::Arc, time::Duration};
 
 use actix_web::{App, HttpResponse, HttpServer, web};
@@ -46,10 +47,12 @@ const BACKOFF: Duration = Duration::from_secs(5);
 const LONG_POLL: Duration = Duration::from_secs(20);
 
 async fn relay_loop(pool: PgPool, queue: Arc<SqsQueue>, mut stop: watch::Receiver<bool>) {
+    let metrics = WorkerMetrics::new(&shipsure_telemetry::metrics::meter());
     while !*stop.borrow() {
         let pause = match relay_once(&pool, queue.as_ref()).await {
             Ok(0) => IDLE,
             Ok(n) => {
+                metrics.relayed(u64::try_from(n).unwrap_or(u64::MAX));
                 tracing::info!(sent = n, "outbox relayed");
                 Duration::ZERO
             }
@@ -64,11 +67,15 @@ async fn relay_loop(pool: PgPool, queue: Arc<SqsQueue>, mut stop: watch::Receive
 
 async fn consume_loop(pool: PgPool, queue: Arc<SqsQueue>, mut stop: watch::Receiver<bool>) {
     let handler = ThinSliceHandler;
+    let metrics = WorkerMetrics::new(&shipsure_telemetry::metrics::meter());
     while !*stop.borrow() {
         tokio::select! {
             result = consume_once(&pool, queue.as_ref(), &handler, LONG_POLL) => {
                 match result {
                     Ok(c) if c.handled + c.duplicates + c.failed > 0 => {
+                        metrics.messages("handled", u64::try_from(c.handled).unwrap_or(u64::MAX));
+                        metrics.messages("duplicate", u64::try_from(c.duplicates).unwrap_or(u64::MAX));
+                        metrics.messages("failed", u64::try_from(c.failed).unwrap_or(u64::MAX));
                         tracing::info!(handled = c.handled, duplicates = c.duplicates, failed = c.failed, "consumed");
                     }
                     Ok(_) => {}
@@ -101,7 +108,8 @@ async fn main() -> Result<(), StartupError> {
         probe::healthz(probe::loopback(&bind)?, probe::PROBE_TIMEOUT)?;
         return Ok(());
     }
-    shipsure_telemetry::init("shipsure-worker")?;
+    // Flushes traces and metrics when main returns.
+    let _telemetry = shipsure_telemetry::init("shipsure-worker")?;
     let pool = lazy_pool(&PoolConfig {
         connect: shipsure_db::Connect::from_env()?,
         root_cert: env::var_os("DB_ROOT_CERT").map(Into::into),
