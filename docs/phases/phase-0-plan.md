@@ -182,6 +182,8 @@ Acceptance
 
 ### M0.9 Observability baseline
 
+- **Design ([0031](../decisions/0031-observability-baseline.md), proposed 2026-12-20):** OpenTelemetry through an ADOT collector sidecar to X-Ray and CloudWatch OTLP; alarms on ALB, SQS, ECS metrics and `ERROR` log lines; alerts on a persistent `shipsure-ops-alerts` topic; a manual `alarm-drill` workflow for the acceptance test.
+
 Deliverables
 - OpenTelemetry traces and metrics, JSON logs with request ids, exported to CloudWatch, for `api`, `worker`, `web`.
 - Rate, error and latency metrics; alarms, each linked to a runbook in `docs/runbooks/`; one dashboard.

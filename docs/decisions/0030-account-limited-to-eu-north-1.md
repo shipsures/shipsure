@@ -1,6 +1,6 @@
 # 0030. The account can create nothing outside eu-north-1: alerts from the trail log, WAF on the load balancer
 
-- Status: Proposed (found on the first apply, 2026-12-19; Accepted when the owner merges the pull request that adds it)
+- Status: Accepted (owner merged PR #33, 2026-12-19)
 - Date: 2026-12-19
 - Deciders: owner
 - Amends: [0029](0029-demo-build-one-free-account.md) (alerts; answers its open checks), [0025](0025-thin-slice-cheap-environments.md) (WAF placement)
