@@ -41,6 +41,7 @@ on:
       - "scripts/smoke-test.sh"
       - "scripts/e2e-user.sh"
       - "scripts/plan-summary.py"
+      - "scripts/validate-iam-policies.py"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
     inputs:
@@ -220,6 +221,8 @@ jobs:
             exit 1
           fi
           tofu show -json apply.tfplan | python3 -I ../../../scripts/plan-summary.py > summary.md
+          # Every IAM policy in the plan passes IAM Access Analyzer validation (decision 0029).
+          tofu show -json apply.tfplan | python3 -I ../../../scripts/validate-iam-policies.py | tee -a "$GITHUB_STEP_SUMMARY"
           { echo "### runtime apply: ${ENVIRONMENT}"; echo; cat summary.md; } >> "$GITHUB_STEP_SUMMARY"
           if ! tofu apply -input=false -no-color apply.tfplan > apply.log 2>&1; then
             grep -A6 '^Error' apply.log | sed -E 's/[0-9]{12}/<id>/g'

@@ -282,6 +282,8 @@ jobs:
             exit 1
           fi
           tofu show -json ci.tfplan | python3 -I ../../scripts/plan-summary.py > summary.md
+          # Every IAM policy in the plan passes IAM Access Analyzer validation (decision 0029).
+          tofu show -json ci.tfplan | python3 -I ../../scripts/validate-iam-policies.py | tee -a "$GITHUB_STEP_SUMMARY"
           { echo "### infra/bootstrap plan"; echo; cat summary.md; } >> "$GITHUB_STEP_SUMMARY"
       - name: Comment the plan summary on the pull request
         env:
@@ -343,6 +345,8 @@ jobs:
             exit 1
           fi
           tofu show -json ci.tfplan | python3 -I ../../../scripts/plan-summary.py > summary.md
+          # Every IAM policy in the plan passes IAM Access Analyzer validation (decision 0029).
+          tofu show -json ci.tfplan | python3 -I ../../../scripts/validate-iam-policies.py | tee -a "$GITHUB_STEP_SUMMARY"
           { echo "### platform base plan: ${ENVIRONMENT}"; echo; cat summary.md; } >> "$GITHUB_STEP_SUMMARY"
         env:
           ENVIRONMENT: ${{ matrix.environment }}

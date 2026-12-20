@@ -213,6 +213,14 @@ data "aws_iam_policy_document" "deploy" {
     resources = ["arn:${local.partition}:s3:::${local.prefix}-*", "arn:${local.partition}:s3:::${local.prefix}-*/*"]
   }
 
+  # Access Analyzer policy validation of the planned IAM policies (decision
+  # 0029); a read that stores nothing.
+  statement {
+    sid       = "ValidatePlannedPolicies"
+    actions   = ["access-analyzer:ValidatePolicy"]
+    resources = ["*"]
+  }
+
   statement {
     sid       = "ReadIam"
     actions   = ["iam:Get*", "iam:List*"]
@@ -310,78 +318,10 @@ data "aws_iam_policy_document" "deploy" {
     ]
     resources = [
       "arn:${local.partition}:iam::${local.account}:policy/shipsure-*-runtime-boundary",
-      "arn:${local.partition}:iam::${local.account}:policy/shipsure-ci-boundary",
+      "arn:${local.partition}:iam::${local.account}:policy/shipsure-ci-*",
       "arn:${local.partition}:iam::${local.account}:role/shipsure-ci-*",
       "arn:${local.partition}:iam::${local.account}:role/shipsure-readonly",
     ]
-  }
-
-  # One account holds both environments and the shared foundations. Where a
-  # service supports resource tags in conditions, the role may not change or
-  # delete anything tagged for another environment or as shared. Resources
-  # without the tag are not covered by this statement; the names it may
-  # create (shipsure-<environment>-...) and the boundary above limit those.
-  statement {
-    sid    = "NeverTouchAnotherEnvironment"
-    effect = "Deny"
-    actions = [
-      "ec2:Delete*",
-      "ec2:Modify*",
-      "ec2:Terminate*",
-      "ec2:Revoke*",
-      "ec2:Authorize*",
-      "ec2:Disassociate*",
-      "ec2:Replace*",
-      "elasticloadbalancing:Delete*",
-      "elasticloadbalancing:Modify*",
-      "elasticloadbalancing:Set*",
-      "elasticloadbalancing:Remove*",
-      "ecs:Delete*",
-      "ecs:Update*",
-      "ecs:Stop*",
-      "ecs:Deregister*",
-      "ecr:Delete*",
-      "ecr:Put*",
-      "ecr:Set*",
-      "rds:Delete*",
-      "rds:Modify*",
-      "rds:Stop*",
-      "rds:Reboot*",
-      "cloudfront:Delete*",
-      "cloudfront:Update*",
-      "wafv2:Delete*",
-      "wafv2:Update*",
-      "cognito-idp:Delete*",
-      "cognito-idp:Update*",
-      "cognito-idp:Admin*",
-      "sqs:DeleteQueue",
-      "sqs:SetQueueAttributes",
-      "sqs:PurgeQueue",
-      "kms:ScheduleKeyDeletion",
-      "kms:DisableKey",
-      "kms:PutKeyPolicy",
-      "kms:Decrypt",
-      "kms:Encrypt",
-      "kms:GenerateDataKey*",
-      "secretsmanager:DeleteSecret",
-      "secretsmanager:PutSecretValue",
-      "secretsmanager:UpdateSecret",
-      "logs:DeleteLogGroup",
-      "logs:PutRetentionPolicy",
-      "cloudwatch:DeleteAlarms",
-    ]
-    # The state key is shared and must stay usable for the state.
-    not_resources = [var.state_kms_key_arn]
-    condition {
-      test     = "Null"
-      variable = "aws:ResourceTag/environment"
-      values   = ["false"]
-    }
-    condition {
-      test     = "StringNotEquals"
-      variable = "aws:ResourceTag/environment"
-      values   = [local.env]
-    }
   }
 
   statement {
@@ -428,4 +368,55 @@ resource "aws_iam_role_policy" "deploy" {
   name   = "platform-layers"
   role   = aws_iam_role.deploy.id
   policy = data.aws_iam_policy_document.deploy.json
+}
+
+# --- Isolation between environments (managed policies) ----------------------
+#
+# One account holds both environments and the shared foundations. The role
+# may not change or delete anything tagged for another environment or as
+# shared. A deny on aws:ResourceTag only works for actions whose resources
+# support that key, so the actions are listed explicitly
+# (isolation_actions.tf, generated from AWS's Service Authorization
+# Reference by scripts/tag-checkable-actions.py). IAM Access Analyzer
+# reported the earlier wildcards (2026-12-20): for many matched actions the
+# deny silently never applied. Resources without the tag are not covered;
+# the names the role may create (shipsure-<environment>-...) and the CI
+# boundary limit those (decision 0029). Managed policies, because the lists
+# do not fit in the role's 10,240-character inline policy budget.
+
+data "aws_iam_policy_document" "isolation" {
+  for_each = local.isolation_actions
+
+  statement {
+    sid     = "NeverTouchAnotherEnvironment"
+    effect  = "Deny"
+    actions = each.value
+    # The state key is shared and must stay usable for the state.
+    not_resources = [var.state_kms_key_arn]
+    condition {
+      test     = "Null"
+      variable = "aws:ResourceTag/environment"
+      values   = ["false"]
+    }
+    condition {
+      test     = "StringNotEquals"
+      variable = "aws:ResourceTag/environment"
+      values   = [local.env]
+    }
+  }
+}
+
+resource "aws_iam_policy" "isolation" {
+  for_each = local.isolation_actions
+
+  name        = "${local.deploy_role_name}-isolation-${replace(each.key, "_", "-")}"
+  description = "Deny ${local.env}'s deploy role any change to resources tagged for another environment (decision 0029)."
+  policy      = data.aws_iam_policy_document.isolation[each.key].json
+}
+
+resource "aws_iam_role_policy_attachment" "isolation" {
+  for_each = aws_iam_policy.isolation
+
+  role       = aws_iam_role.deploy.name
+  policy_arn = each.value.arn
 }
