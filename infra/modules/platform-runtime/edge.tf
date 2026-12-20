@@ -6,9 +6,8 @@
 
 resource "aws_lb" "this" {
   #checkov:skip=CKV2_AWS_20:Internal HTTP-only listener until the domain exists (decision 0026)
-  #checkov:skip=CKV_AWS_91:Access logs come with the observability baseline (M0.9)
+  #checkov:skip=CKV_AWS_91:Access logs wait for production (Phase 4, decision 0031): they cost per request and add little to a temporary environment
   #checkov:skip=CKV_AWS_150:Temporary environment, destroyed after each run (decision 0025)
-  #checkov:skip=CKV2_AWS_28:WAF is attached to the CloudFront distribution, the only way in; the load balancer is internal
   name                       = local.prefix
   internal                   = true
   load_balancer_type         = "application"

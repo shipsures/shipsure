@@ -87,6 +87,25 @@ def bucket(prefix):
     return run
 
 
+def tls_only(prefix):
+    """TM-030/TM-039: the bucket policy refuses requests without TLS. The same
+    read is allowed over HTTPS and explicitly denied over plain HTTP."""
+    def run():
+        name = next((b["Name"] for b in aws("s3api", "list-buckets")["Buckets"] if b["Name"].startswith(prefix)), None)
+        if not name:
+            return "FAIL", f"{prefix}* missing"
+        aws("s3api", "list-objects-v2", "--bucket", name, "--max-items", "1")
+        try:
+            aws("s3api", "list-objects-v2", "--bucket", name, "--max-items", "1",
+                "--endpoint-url", "http://s3.eu-north-1.amazonaws.com")
+        except RuntimeError as e:
+            if "explicit deny in a resource-based policy" in str(e):
+                return "PASS", "HTTPS allowed, plain HTTP denied by the bucket policy"
+            return "FAIL", "plain HTTP refused, but not by the bucket policy"
+        return "FAIL", "plain HTTP request was allowed"
+    return run
+
+
 def s3_account_block():
     pab = aws("s3control", "get-public-access-block", "--account-id", ACCOUNT)["PublicAccessBlockConfiguration"]
     return ("PASS", "") if all(pab.values()) else ("FAIL", "not fully blocked")
@@ -171,6 +190,8 @@ check("Root: MFA on, no access keys", root)
 check("Account trail logging (multi-Region, validated, KMS)", trail)
 check("State bucket: KMS, versioned, public access blocked", bucket(f"shipsure-tfstate-{ACCOUNT}"))
 check("Log bucket: KMS, versioned, public access blocked", bucket(f"shipsure-logs-{ACCOUNT}"))
+check("State bucket refuses requests without TLS", tls_only(f"shipsure-tfstate-{ACCOUNT}"))
+check("Log bucket refuses requests without TLS", tls_only(f"shipsure-logs-{ACCOUNT}"))
 check("S3 account-level Block Public Access", s3_account_block)
 check("EBS encryption by default", ebs_default)
 check("IMDSv2 required by default", imds_default)
