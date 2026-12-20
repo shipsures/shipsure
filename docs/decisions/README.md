@@ -68,6 +68,7 @@ Each option and why it was not chosen.
 | [0029](0029-demo-build-one-free-account.md) | Build the demo in one AWS account on the Free plan, without an organisation of our own | Accepted (PR #32) |
 | [0030](0030-account-limited-to-eu-north-1.md) | The account can create nothing outside eu-north-1: alerts from the trail log, WAF on the load balancer | Accepted (PR #33) |
 | [0031](0031-observability-baseline.md) | Observability baseline: OpenTelemetry through a collector sidecar, alarms on AWS metrics (M0.9) | Accepted (PR #41) |
+| [0032](0032-phase-0-deferrals.md) | Phase 0 deferrals: spike S1 and the alert-rule proofs | Accepted (owner, 2026-12-20) |
 
 ## Open owner decisions
 

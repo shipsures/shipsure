@@ -15,7 +15,7 @@
 | M0.3 Threat model v0 | Done; kept current (TM-045, TM-046 added in M0.9) | #4 |
 | M0.4 AWS bootstrap (owner) | Done twice: an organisation (2026-12-18, closed 2026-12-19), then one Free plan account (decision 0029) | #5, #32 |
 | M0.5 AWS foundations | Done in the one account; two acceptance items open (below) | #6–#9, #33, #48 |
-| M0.6 Spikes S1–S3 | **Not started**: waits for the owner's token budget (Q10) or a decision to defer | — |
+| M0.6 Spikes S1–S3 | S2 and S3: to run in Phase 0; S1 **deferred** by the owner ([0032](../decisions/0032-phase-0-deferrals.md)) | — |
 | M0.7 CI | Done | #10, #12, #15, #17, #24, #40, #47, #49 |
 | M0.8 CD and thin slice | Done | #13, #14, #16, #18, #19, #21, #23, #25–#31, #34, #35, #37–#39 |
 | M0.9 Observability baseline | Done | #41–#46 |
@@ -57,7 +57,7 @@ Source: `docs/plan/19-build-roadmap.md` Phase 0 gate, as amended by decision 002
 | A broken deploy rolls back by itself | `scripts/runtime-rollback-drill.sh` in every deploy run | **Proven** | Run 50539319460: "deploying a broken api revision", "circuit breaker rolled back", "api stable on the previous revision", smoke test passed afterwards |
 | No long-lived cloud key exists anywhere | `scripts/check-credential-report.py` (daily in `drift`) | **Proven** | 2026-12-20: 1 row (root), 0 findings; no IAM users (`verify-aws`) |
 | Security checks clean (decision 0029 in place of Security Hub) | `mise run verify-aws`; Checkov `iac` job; `scripts/validate-iam-policies.py` | **Not yet: root MFA** | Checkov: pass on main. Access Analyzer: 0 blocking findings across bootstrap (27 policies), base (4 each), runtime (8), after fixing the 4 it found (#48). Config rules: all compliant except `shipsure-root-mfa` (not yet evaluated; root has no MFA); `verify-aws`: 14 pass, 1 fail (root has no MFA), 1 wait (that rule) |
-| Spike findings written; owner decided | `docs/phases/phase-0-spikes.md` | **Not done** | M0.6 waits for Q10 (token budget) |
+| Spike findings written; owner decided | `docs/phases/phase-0-spikes.md` | **Not done** | S2 and S3 to run; S1 deferred (0032) |
 | Decisions recorded; owner tasks listed | `docs/decisions/README.md` (0001–0031); the table below | **Done** | — |
 
 ## Milestone acceptance not yet met
@@ -65,9 +65,9 @@ Source: `docs/plan/19-build-roadmap.md` Phase 0 gate, as amended by decision 002
 | Item | Milestone | What is missing | Who |
 | --- | --- | --- | --- |
 | Root MFA on | M0.5, gate | AWS reports `AccountMFAEnabled: 0`; Config rule `shipsure-root-mfa` not yet compliant | Owner |
-| "Each alert rule is proven once" | M0.5 | Proven: the worker error alarm (alarm drill run 50654398322, owner received the email). Not proven: root sign-in, sign-in without MFA, IAM change outside CI, Organizations change, trail or Config stopped, security group opened, KMS key deletion scheduled. Most need a deliberate action in the console | Owner, with the agent's script |
+| "Each alert rule is proven once" | M0.5 | Proven: the worker error alarm (alarm drill run 50654398322, owner received the email). The remaining rules are **deferred to Phase 1** by the owner ([0032](../decisions/0032-phase-0-deferrals.md)) | — |
 | Planned threat tests with no evidence yet | Phase plan "Threats this phase adds" | Role assumed from a fork or another branch is refused; non-TLS request to the state bucket refused; seeded-secret PR blocked; direct ALB request refused; budget alert test notification | Agent (the budget test needs a notification from AWS) |
-| M0.6 spikes S1–S3 | M0.6 | Not started | Owner decides (Q10) |
+| M0.6 spikes S2 and S3 | M0.6 | Not run yet; S1 deferred (0032) | Agent |
 
 ## Definition of done
 
@@ -84,13 +84,11 @@ Source: `docs/plan/19-build-roadmap.md` Phase 0 gate, as amended by decision 002
 
 ## Skipped or deferred (owner-approved only)
 
-None approved yet. Candidates for the owner to decide:
-
-| Item | Why it might be deferred | Owner approval |
+| Item | Why | Owner approval |
 | --- | --- | --- |
-| M0.6 spikes S1–S3 | Need a token budget (Q10); S2 and S3 could run without it | Open |
-| Domain `shipsure.se` | Not needed by the demo; CloudFront's default domain works (decision 0026) | Open |
-| Alert proofs that need console actions | Each needs a deliberate risky-looking action (root sign-in, an IAM change outside CI) | Open |
+| Spike S1 (agent task set) | Needs a token budget (Q10), not set | [0032](../decisions/0032-phase-0-deferrals.md), 2026-12-20 |
+| Alert-rule proofs beyond the error alarm | Each needs a deliberate action, several by the owner in the console | [0032](../decisions/0032-phase-0-deferrals.md), 2026-12-20 |
+| Domain `shipsure.se` (candidate) | Not needed by the demo; CloudFront's default domain works (decision 0026) | Open |
 
 ## Owner tasks
 

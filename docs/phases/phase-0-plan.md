@@ -138,6 +138,8 @@ Acceptance
 
 ### M0.6 Spikes (throwaway code, findings kept)
 
+- **Amended 2026-12-20 ([0032](../decisions/0032-phase-0-deferrals.md)):** S2 and S3 run in Phase 0; S1 is deferred until the owner sets a token budget (Q10). M0.5's "each alert rule is proven once" is deferred to Phase 1 beyond the proven error alarm.
+
 Each time-boxed to two days in `spikes/` on a branch that is never merged; findings in `docs/phases/phase-0-spikes.md`.
 
 | Spike | Question | Measures |
