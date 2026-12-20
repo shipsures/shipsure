@@ -13,5 +13,19 @@ export default defineConfig({
     environment: "node",
     include: ["**/*.test.ts"],
     exclude: ["node_modules/**", ".next/**"],
+    // AGENTS.md §6: 80% overall; 90% for the authorisation and security-header
+    // code. Pages and layouts render in Playwright against staging, so unit
+    // coverage counts the server-side modules.
+    coverage: {
+      provider: "v8",
+      include: ["lib/**/*.ts", "proxy.ts", "next.config.ts", "instrumentation.ts"],
+      exclude: ["**/*.test.ts"],
+      reporter: ["text-summary", "text"],
+      thresholds: {
+        lines: 80,
+        "lib/api.ts": { lines: 90 },
+        "proxy.ts": { lines: 90 },
+      },
+    },
   },
 });

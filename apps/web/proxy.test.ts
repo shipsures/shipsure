@@ -39,3 +39,29 @@ describe("content security policy", () => {
     expect(newNonce()).not.toBe(a);
   });
 });
+
+describe("proxy", () => {
+  it("sets the same nonce-based policy on the request and the response", async () => {
+    const { NextRequest } = await import("next/server");
+    const { proxy } = await import("./proxy");
+    process.env.COGNITO_DOMAIN = "https://x.auth.eu-north-1.amazoncognito.com";
+    try {
+      const response = proxy(new NextRequest("https://app.example/"));
+      const csp = response.headers.get("Content-Security-Policy") ?? "";
+      expect(csp).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]{24}' 'strict-dynamic'/);
+      expect(csp).toContain("form-action 'self' https://x.auth.eu-north-1.amazoncognito.com;");
+      // Next.js reads the nonce from the forwarded request header.
+      expect(response.headers.get("x-middleware-request-content-security-policy")).toBe(csp);
+    } finally {
+      delete process.env.COGNITO_DOMAIN;
+    }
+  });
+
+  it("uses a fresh nonce for every request", async () => {
+    const { NextRequest } = await import("next/server");
+    const { proxy } = await import("./proxy");
+    const a = proxy(new NextRequest("https://app.example/")).headers.get("Content-Security-Policy");
+    const b = proxy(new NextRequest("https://app.example/")).headers.get("Content-Security-Policy");
+    expect(a).not.toBe(b);
+  });
+});

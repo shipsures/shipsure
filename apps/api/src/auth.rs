@@ -123,16 +123,22 @@ impl TokenValidator {
             .timeout(JWKS_TIMEOUT)
             .https_only(true)
             .build()?;
-        Ok(Self {
+        Ok(Self::fetching(issuer, client_id, issuer, http))
+    }
+
+    /// A validator that fetches keys from `<key_base>/.well-known/jwks.json`
+    /// with `http`. Production passes the issuer and an HTTPS-only client.
+    fn fetching(issuer: &str, client_id: &str, key_base: &str, http: reqwest::Client) -> Self {
+        Self {
             issuer: issuer.to_owned(),
             client_id: client_id.to_owned(),
             keys: RwLock::new(HashMap::new()),
             source: KeySource::Remote {
-                url: format!("{}/.well-known/jwks.json", issuer.trim_end_matches('/')),
+                url: format!("{}/.well-known/jwks.json", key_base.trim_end_matches('/')),
                 http,
                 last_refresh: RwLock::new(None),
             },
-        })
+        }
     }
 
     fn key(&self, kid: &str) -> Option<DecodingKey> {
@@ -249,4 +255,180 @@ impl TokenValidator {
 /// Compare secrets without leaking where they differ through timing.
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     aws_lc_rs::constant_time::verify_slices_are_equal(a, b).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    //! Key fetching: the code that decides which keys may sign tokens.
+    use super::*;
+    use aws_lc_rs::{
+        rand::SystemRandom,
+        rsa::{KeyPair, KeySize},
+        signature::{KeyPair as _, RSA_PKCS1_SHA256},
+    };
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use serde_json::{Value, json};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const ISSUER: &str = "https://cognito-idp.eu-north-1.amazonaws.com/eu-north-1_UNIT";
+    const CLIENT: &str = "unit-client";
+
+    fn b64(bytes: &[u8]) -> String {
+        URL_SAFE_NO_PAD.encode(bytes)
+    }
+
+    fn jwks(key: &KeyPair, kid: &str) -> Value {
+        let public = key.public_key();
+        json!({ "keys": [{
+            "kty": "RSA", "alg": "RS256", "use": "sig", "kid": kid,
+            "n": b64(public.modulus().big_endian_without_leading_zero()),
+            "e": b64(public.exponent().big_endian_without_leading_zero()),
+        }]})
+    }
+
+    fn sign(key: &KeyPair, header: &Value, claims: &Value) -> String {
+        let input = format!(
+            "{}.{}",
+            b64(header.to_string().as_bytes()),
+            b64(claims.to_string().as_bytes())
+        );
+        let mut sig = vec![0; key.public_modulus_len()];
+        key.sign(
+            &RSA_PKCS1_SHA256,
+            &SystemRandom::new(),
+            input.as_bytes(),
+            &mut sig,
+        )
+        .expect("sign");
+        format!("{input}.{}", b64(&sig))
+    }
+
+    fn access_token(key: &KeyPair, kid: &str) -> String {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs();
+        sign(
+            key,
+            &json!({ "alg": "RS256", "kid": kid, "typ": "JWT" }),
+            &json!({ "sub": "user-1", "iss": ISSUER, "exp": now + 300, "iat": now,
+                     "token_use": "access", "client_id": CLIENT }),
+        )
+    }
+
+    /// A key server answering every request with `status` and `body`,
+    /// counting the requests.
+    fn key_server(status: u16, body: String) -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let base = format!("http://{}", listener.local_addr().expect("addr"));
+        let hits = Arc::new(AtomicUsize::new(0));
+        let count = hits.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut buf = [0u8; 2048];
+                let _ = stream.read(&mut buf);
+                count.fetch_add(1, Ordering::SeqCst);
+                let reply = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(reply.as_bytes());
+            }
+        });
+        (base, hits)
+    }
+
+    fn fetching_from(base: &str) -> TokenValidator {
+        // Plain HTTP only in these tests; production builds an HTTPS-only client.
+        let http = reqwest::Client::builder()
+            .timeout(JWKS_TIMEOUT)
+            .build()
+            .expect("client");
+        TokenValidator::fetching(ISSUER, CLIENT, base, http)
+    }
+
+    #[tokio::test]
+    async fn unknown_key_fetches_the_key_set_once_then_validates() {
+        let key = KeyPair::generate(KeySize::Rsa2048).expect("key");
+        let (base, hits) = key_server(200, jwks(&key, "k1").to_string());
+        let validator = fetching_from(&base);
+
+        let caller = validator
+            .validate(&access_token(&key, "k1"))
+            .await
+            .expect("valid");
+        assert_eq!(caller.subject, "user-1");
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        // A known key needs no further fetch.
+        validator
+            .validate(&access_token(&key, "k1"))
+            .await
+            .expect("valid again");
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn unknown_keys_cannot_force_repeated_fetches() {
+        let key = KeyPair::generate(KeySize::Rsa2048).expect("key");
+        let (base, hits) = key_server(200, jwks(&key, "k1").to_string());
+        let validator = fetching_from(&base);
+
+        for kid in ["other-1", "other-2", "other-3"] {
+            let result = validator.validate(&access_token(&key, kid)).await;
+            assert!(matches!(result, Err(AuthError::UnknownKey)));
+        }
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            1,
+            "at most one fetch per five minutes"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_fetch_refuses_the_token() {
+        let key = KeyPair::generate(KeySize::Rsa2048).expect("key");
+        let (base, hits) = key_server(500, "{}".to_owned());
+        let validator = fetching_from(&base);
+        let result = validator.validate(&access_token(&key, "k1")).await;
+        assert!(matches!(result, Err(AuthError::UnknownKey)));
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn only_rs256_tokens_with_a_key_id_are_considered() {
+        let key = KeyPair::generate(KeySize::Rsa2048).expect("key");
+        let (base, hits) = key_server(200, jwks(&key, "k1").to_string());
+        let validator = fetching_from(&base);
+        let claims = json!({ "sub": "x" });
+        let hs256 = sign(&key, &json!({ "alg": "HS256", "kid": "k1" }), &claims);
+        let no_kid = sign(&key, &json!({ "alg": "RS256" }), &claims);
+        for token in [hs256.as_str(), no_kid.as_str(), "not-a-token"] {
+            assert!(matches!(
+                validator.validate(token).await,
+                Err(AuthError::Malformed)
+            ));
+        }
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            0,
+            "malformed tokens never trigger a fetch"
+        );
+    }
+
+    #[test]
+    fn the_production_validator_fetches_over_https_from_the_issuer() {
+        let validator = TokenValidator::remote(&format!("{ISSUER}/"), CLIENT).expect("validator");
+        let KeySource::Remote { url, .. } = &validator.source else {
+            panic!("remote validator fetches keys");
+        };
+        assert_eq!(url, &format!("{ISSUER}/.well-known/jwks.json"));
+        let debug = format!("{validator:?}");
+        assert!(debug.contains(ISSUER));
+        assert!(!debug.contains("keys"), "debug output never shows keys");
+    }
 }
