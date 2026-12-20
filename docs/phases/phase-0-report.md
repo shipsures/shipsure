@@ -4,7 +4,7 @@
 - Dates: 2026-12-18 → 2026-12-20 (report drafted 2026-12-20; **not complete**, see "Milestone acceptance not yet met")
 - Phase plan: `docs/phases/phase-0-plan.md` (approved 2026-12-18; amended by decisions 0029, 0030, 0031)
 
-> This is a draft for the owner. Several gate items are open, and some need the owner. The phase is not approved, and the agent never writes the approval line.
+> One item is open: root MFA (owner). Everything else is proven, or deferred with the owner's approval (decision 0032). The phase is not approved; the agent never writes the approval line.
 
 ## What was built
 
@@ -66,7 +66,6 @@ Source: `docs/plan/19-build-roadmap.md` Phase 0 gate, as amended by decision 002
 | --- | --- | --- | --- |
 | Root MFA on | M0.5, gate | AWS reports `AccountMFAEnabled: 0`; Config rule `shipsure-root-mfa` not yet compliant | Owner |
 | "Each alert rule is proven once" | M0.5 | Proven: the worker error alarm (alarm drill run 50654398322, owner received the email). The remaining rules are **deferred to Phase 1** by the owner ([0032](../decisions/0032-phase-0-deferrals.md)) | — |
-| Planned threat tests with no evidence yet | Phase plan "Threats this phase adds" | Role assumed from a fork or another branch is refused; non-TLS request to the state bucket refused; seeded-secret PR blocked; direct ALB request refused; budget alert test notification | Agent (the budget test needs a notification from AWS) |
 
 ## Definition of done
 
@@ -76,7 +75,7 @@ Source: `docs/plan/19-build-roadmap.md` Phase 0 gate, as amended by decision 002
 | 2 | CI green on main, including coverage and scans | Yes | Coverage enforced since #49. Rust 85.5% overall, 93.8% critical (about 92.4% without the unit-test lines inside `auth.rs`). Web 98.7%. Scans: cargo-deny, cargo-audit, OSV, gitleaks, Semgrep, Checkov, zizmor, grype (high blocks) |
 | 3 | Deployed to staging through the pipeline, E2E pass | Yes | Playwright sign-in and sign-out against staging (run 50539319460 and later) |
 | 4 | Each gate statement proven | **Partly** | See "Gate statements" |
-| 5 | Threat model current, no open high/critical, cross-tenant tests | Partly | Threat model current (TM-001 … TM-046). No tenant-scoped endpoints yet (Phase 1), so no cross-tenant tests are due. Planned Phase 0 threat tests above are open |
+| 5 | Threat model current, no open high/critical, cross-tenant tests | Yes | Threat model current (TM-001 … TM-046). No tenant-scoped endpoints yet (Phase 1), so no cross-tenant tests are due. The Phase 0 threat tests run repeatedly (#51): a PR's OIDC token refused by the deploy and apply roles (CI, every PR); state and log buckets refuse plain HTTP (`verify-aws`); gitleaks refuses a seeded key and email (CI); the load balancer internal and unreachable from the internet (every deploy, first in run 50685468911). The budget alert cannot be test-sent; `verify-aws` checks the budget and brake |
 | 6 | Logs, metrics, traces, alarms, runbooks for new components | Yes | Decision 0031; `docs/runbooks/alarms.md`, `restore-drill.md`, `temporary-environments.md` |
 | 7 | Rollback exercised | Yes | Image rollback in every deploy; database point-in-time restore drill run 50660483772 (3/3 migrations, 1 handled message, copy deleted) |
 | 8 | README, decisions, plan copy, OpenAPI updated | Yes | Decisions 0029–0031 with Amended lines; OpenAPI generated from the API |
