@@ -83,6 +83,33 @@ async fn identify(req: &ServiceRequest, state: &AppState) -> Option<auth::Caller
 /// Mark the request authenticated when [`identify`] finds a caller. Anyone
 /// else stays anonymous; the route's permission gate then decides (deny by
 /// default).
+/// Record `http.server.request.duration` for every request, labelled with
+/// the matched route template, never the raw path (decision 0031).
+async fn request_metrics(
+    req: ServiceRequest,
+    next: Next<impl MessageBody>,
+) -> Result<ServiceResponse<impl MessageBody>, Error> {
+    let started = std::time::Instant::now();
+    let method = req.method().as_str().to_owned();
+    let metrics = req
+        .app_data::<web::Data<shipsure_telemetry::metrics::HttpServerMetrics>>()
+        .cloned();
+    let result = next.call(req).await;
+    if let Some(metrics) = metrics {
+        let (route, status) = match &result {
+            Ok(res) => (res.request().match_pattern(), res.status().as_u16()),
+            Err(error) => (None, error.as_response_error().status_code().as_u16()),
+        };
+        metrics.record(
+            &method,
+            route.as_deref().unwrap_or("unmatched"),
+            status,
+            started.elapsed(),
+        );
+    }
+    result
+}
+
 async fn authenticate(
     req: ServiceRequest,
     next: Next<impl MessageBody>,
@@ -113,6 +140,11 @@ pub fn app(
 > {
     App::new()
         .app_data(web::Data::new(state))
+        .app_data(web::Data::new(
+            shipsure_telemetry::metrics::HttpServerMetrics::new(
+                &shipsure_telemetry::metrics::meter(),
+            ),
+        ))
         .app_data(web::PayloadConfig::new(MAX_BODY_BYTES))
         .app_data(web::JsonConfig::default().limit(MAX_BODY_BYTES))
         .wrap(
@@ -130,6 +162,7 @@ pub fn app(
                 )),
         )
         .wrap(from_fn(authenticate))
+        .wrap(from_fn(request_metrics))
         .wrap(tracing_actix_web::TracingLogger::default())
         .configure(routes::configure)
         .default_service(web::to(|| async {

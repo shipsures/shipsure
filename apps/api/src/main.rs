@@ -52,7 +52,8 @@ async fn main() -> Result<(), StartupError> {
         probe::healthz(probe::loopback(&bind)?, probe::PROBE_TIMEOUT)?;
         return Ok(());
     }
-    shipsure_telemetry::init("shipsure-api")?;
+    // Flushes traces and metrics when main returns (after graceful shutdown).
+    let _telemetry = shipsure_telemetry::init("shipsure-api")?;
 
     let db = lazy_pool(&PoolConfig {
         connect: shipsure_db::Connect::from_env()?,
