@@ -2,10 +2,66 @@
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "AllowWhatTheRolePolicyAllows",
+      "Sid": "AllowEverythingButIam",
       "Effect": "Allow",
-      "Action": "*",
+      "NotAction": "iam:*",
       "Resource": "*"
+    },
+    {
+      "Sid": "AllowIamReads",
+      "Effect": "Allow",
+      "Action": [
+        "iam:Get*",
+        "iam:List*",
+        "iam:GenerateCredentialReport"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "AllowIamWritesOnRuntimeRolesOnly",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:DeleteRole",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:PutRolePermissionsBoundary",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:UpdateRole",
+        "iam:UpdateRoleDescription",
+        "iam:UpdateAssumeRolePolicy"
+      ],
+      "Resource": "arn:${partition}:iam::${account}:role/shipsure-runtime/*"
+    },
+    {
+      "Sid": "AllowPassingRuntimeRolesToEcsOnly",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:${partition}:iam::${account}:role/shipsure-runtime/*",
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": "ecs-tasks.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "AllowPlatformServiceLinkedRoles",
+      "Effect": "Allow",
+      "Action": "iam:CreateServiceLinkedRole",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "iam:AWSServiceName": [
+            "ecs.amazonaws.com",
+            "elasticloadbalancing.amazonaws.com",
+            "rds.amazonaws.com",
+            "vpcorigin.cloudfront.amazonaws.com"
+          ]
+        }
+      }
     },
     {
       "Sid": "NoLongLivedCredentials",
@@ -97,6 +153,7 @@
         "arn:${partition}:iam::${account}:policy/${boundary_name}",
         "arn:${partition}:iam::${account}:policy/shipsure-*-runtime-boundary",
         "arn:${partition}:iam::${account}:policy/shipsure-budget-brake",
+        "arn:${partition}:iam::${account}:policy/shipsure-ci-*",
         "arn:${partition}:iam::${account}:role/shipsure-ci-*",
         "arn:${partition}:iam::${account}:role/shipsure-readonly",
         "arn:${partition}:iam::${account}:role/shipsure-budget-action"
