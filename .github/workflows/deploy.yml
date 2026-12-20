@@ -39,6 +39,7 @@ on:
       - "infra/modules/platform-runtime/**"
       - "scripts/runtime-*.sh"
       - "scripts/smoke-test.sh"
+      - "scripts/check-alb-internal.sh"
       - "scripts/e2e-user.sh"
       - "scripts/plan-summary.py"
       - "scripts/validate-iam-policies.py"
@@ -249,6 +250,10 @@ jobs:
           url="$(jq -r .public_url.value outputs.json)"
           echo "### ${url}" >> "$GITHUB_STEP_SUMMARY"
           bash ../../../scripts/smoke-test.sh "$url" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The load balancer cannot be reached around CloudFront (TM-038)
+        env:
+          ENVIRONMENT: ${{ inputs.environment || 'staging' }}
+        run: bash ../../../scripts/check-alb-internal.sh "$ENVIRONMENT" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Queue round trip
         run: bash ../../../scripts/runtime-ping-check.sh outputs.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install the browser tests

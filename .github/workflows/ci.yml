@@ -165,6 +165,8 @@ jobs:
           env: false
       - name: Secrets and personal data in the full history
         run: gitleaks git --redact --no-banner
+      - name: gitleaks refuses a seeded key and email (self-test)
+        run: bash scripts/check-gitleaks-catches.sh
 
   semgrep:
     runs-on: ubuntu-24.04
@@ -290,6 +292,10 @@ jobs:
           # Every IAM policy in the plan passes IAM Access Analyzer validation (decision 0029).
           tofu show -json ci.tfplan | python3 -I ../../scripts/validate-iam-policies.py | tee -a "$GITHUB_STEP_SUMMARY"
           { echo "### infra/bootstrap plan"; echo; cat summary.md; } >> "$GITHUB_STEP_SUMMARY"
+      - name: A pull request cannot assume the deploy or apply roles (TM-031)
+        env:
+          PLAN_ROLE_ARN: ${{ secrets.AWS_CI_PLAN_ROLE_ARN }}
+        run: bash ../../scripts/check-oidc-refusals.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Comment the plan summary on the pull request
         env:
           GH_TOKEN: ${{ github.token }}
