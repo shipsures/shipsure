@@ -5,11 +5,11 @@
 #   1. run `shipsure-worker alarm-check` with the worker's task definition,
 #      so its one ERROR line lands in the worker's log group
 #   2. wait until shipsure-<env>-worker-errors is in ALARM (it then emails
-#      shipsure-ops-alerts)
+#      shipsure-ops-alerts; alarms do not email when they clear)
 #   3. check that the alarm's runbook link resolves
-#   4. wait until the alarm is back to OK (a second email)
+#   4. wait until the alarm is back to OK
 #
-# The owner confirms that both emails arrived; the workflow cannot read mail.
+# The owner confirms that the ALARM email arrived; the workflow cannot read mail.
 # Usage: scripts/runtime-alarm-drill.sh <tofu-outputs.json> <environment>
 set -euo pipefail
 
@@ -81,4 +81,4 @@ fi
 echo "runbook link resolves: ${runbook}"
 
 wait_for OK 10
-echo "alarm drill passed: ERROR line -> metric filter -> ${alarm} ALARM -> OK. Owner: confirm both emails arrived."
+echo "alarm drill passed: ERROR line -> metric filter -> ${alarm} ALARM -> OK. Owner: confirm the ALARM email arrived."

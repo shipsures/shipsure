@@ -29,6 +29,7 @@ locals {
       comparison  = "GreaterThanOrEqualToThreshold"
       missing     = "notBreaching"
       runbook     = "server-errors"
+      evaluations = 1
     } },
     { for k in ["api", "web"] : "${k}-latency" => {
       description = "${k} p95 response time above 2 seconds"
@@ -42,6 +43,7 @@ locals {
       comparison  = "GreaterThanThreshold"
       missing     = "notBreaching"
       runbook     = "slow-responses"
+      evaluations = 1
     } },
     { for k in ["api", "web"] : "${k}-unhealthy" => {
       description = "${k} has a target the load balancer considers unhealthy"
@@ -55,6 +57,7 @@ locals {
       comparison  = "GreaterThanOrEqualToThreshold"
       missing     = "notBreaching"
       runbook     = "unhealthy-targets"
+      evaluations = 10
     } },
     # Without Container Insights (it costs per task), ECS reports CPU per
     # service only while tasks run: no samples means nothing is running.
@@ -70,6 +73,7 @@ locals {
       comparison  = "LessThanThreshold"
       missing     = "breaching"
       runbook     = "service-not-running"
+      evaluations = 3
     } },
     {
       "worker-dead-letters" = {
@@ -84,6 +88,7 @@ locals {
         comparison  = "GreaterThanOrEqualToThreshold"
         missing     = "notBreaching"
         runbook     = "dead-letters"
+        evaluations = 1
       }
       "worker-backlog" = {
         description = "the oldest job message waits longer than 5 minutes"
@@ -97,6 +102,7 @@ locals {
         comparison  = "GreaterThanThreshold"
         missing     = "notBreaching"
         runbook     = "queue-backlog"
+        evaluations = 1
       }
     },
     { for k in local.error_log_services : "${k}-errors" => {
@@ -111,6 +117,7 @@ locals {
       comparison  = "GreaterThanOrEqualToThreshold"
       missing     = "notBreaching"
       runbook     = "error-log-lines"
+      evaluations = 1
     } },
   )
 
@@ -148,14 +155,18 @@ resource "aws_cloudwatch_metric_alarm" "this" {
   statistic           = each.value.extended == null ? each.value.statistic : null
   extended_statistic  = each.value.extended
   period              = each.value.period
-  evaluation_periods  = 1
+  evaluation_periods  = each.value.evaluations
+  datapoints_to_alarm = each.value.evaluations
   threshold           = each.value.threshold
   comparison_operator = each.value.comparison
   treat_missing_data  = each.value.missing
-  alarm_actions       = [local.ops_topic_arn]
-  ok_actions          = [local.ops_topic_arn]
+  # Email only when an alarm fires. Temporary environments create fresh
+  # alarms on every run, and an "OK" email per alarm per run is noise.
+  alarm_actions = [local.ops_topic_arn]
 
-  depends_on = [aws_cloudwatch_log_metric_filter.errors]
+  # Created after the services and destroyed before them, so starting and
+  # tearing down an environment does not fire "not running".
+  depends_on = [aws_cloudwatch_log_metric_filter.errors, aws_ecs_service.this]
 }
 
 resource "aws_cloudwatch_dashboard" "this" {
