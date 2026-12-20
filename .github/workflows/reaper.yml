@@ -13,7 +13,8 @@ permissions: {}
 # bash with -eo pipefail: a failing command before a pipe (for example
 # `script | tee -a "$GITHUB_STEP_SUMMARY"`) fails the step. GitHub's default
 # for unset shells is `bash -e` without pipefail, which hid a failed restore
-# drill on 2026-12-19.
+# drill on 2026-12-19. A job's own `defaults.run` replaces this block, so
+# jobs that set a working directory repeat `shell: bash` (2026-12-20).
 defaults:
   run:
     shell: bash
@@ -42,6 +43,7 @@ jobs:
       id-token: write
     defaults:
       run:
+        shell: bash # job defaults replace the workflow defaults, so repeat it
         working-directory: infra/platform/runtime
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
