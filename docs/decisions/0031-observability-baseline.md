@@ -95,4 +95,9 @@ Found while building; the owner reviews these in the pull request that makes the
 2. **Metrics permission.** The CloudWatch OTLP endpoint authorises `cloudwatch:PutMetricData` against `arn:aws:cloudwatch:<region>:<account>:dataset/*` (seen in the probe), not a namespace. The task roles' `telemetry` policy and the runtime boundary allow exactly that resource.
 3. **"Running tasks below desired"** needs Container Insights, which costs per task. Instead, `<service>-not-running` alarms when ECS reports no CPU samples for the service for 5 minutes (missing data counts as breaching).
 4. **`ERROR` log line alarms** cover `api` and `worker` (JSON logs, including the collector's). The Next.js server's logs are not structured yet. It gets them with its traces.
+5. **Less email (2026-12-20, after the first staging run with alarms).** That run sent about 13 emails: every new alarm emailed "OK" on its first data, and `not-running` fired before the services existed. Now:
+   - alarms email only when they fire (no `ok_actions`);
+   - alarms are created after the ECS services and destroyed before them;
+   - `not-running` needs 15 minutes without a task;
+   - `unhealthy` needs 10 minutes, because the deploy's rollback drill makes a target unhealthy for about 5 minutes on purpose.
 

@@ -1,7 +1,7 @@
 # Runbook: platform alarms
 
 - Decision [0031](../decisions/0031-observability-baseline.md). Alarms: `infra/modules/platform-runtime/observability.tf`. Dashboard: CloudWatch → Dashboards → `shipsure-<env>`.
-- Every alarm is named `shipsure-<env>-<alarm>`, links to its section below, and emails the owner through the SNS topic `shipsure-ops-alerts` when it starts and when it stops.
+- Every alarm is named `shipsure-<env>-<alarm>`, links to its section below, and emails the owner through the SNS topic `shipsure-ops-alerts` when it fires. There is no email when it clears: temporary environments create fresh alarms on every run, and "OK" emails per run were noise (2026-12-20). The dashboard shows the current state.
 - dev and staging are temporary (decision 0025): an alarm while an environment is being created or destroyed is often expected. Check the running `deploy`, `reaper` or drill workflow before digging in.
 - Read logs with the read-only role (`AWS_PROFILE=shipsure-readonly`). Log groups: `/shipsure/<env>/<service>`. The collector sidecar logs to the same group as its service, in streams `<service>/collector/<task>`.
 
@@ -24,15 +24,15 @@
 
 ## unhealthy-targets
 
-`api-unhealthy` or `web-unhealthy`: the load balancer considers a target unhealthy.
+`api-unhealthy` or `web-unhealthy`: the load balancer has considered a target unhealthy for 10 minutes.
 
 1. ECS → cluster `shipsure-<env>` → service → Events: are tasks failing health checks or restarting?
 2. Task logs. For `api`, `/healthz` must answer within 5 seconds.
-3. During a deploy, or the deploy's rollback drill, this is expected for a few minutes.
+3. The deploy's rollback drill makes a target unhealthy for about 5 minutes on purpose; the 10-minute window keeps that quiet.
 
 ## service-not-running
 
-`<service>-not-running`: ECS reported no CPU samples for the service for 5 minutes, so no task is running.
+`<service>-not-running`: ECS reported no CPU samples for the service for 15 minutes, so no task is running.
 
 1. ECS → service → Events and the stopped tasks' "Stopped reason": an image pull error, a missing secret, or out of memory.
 2. If the environment is being destroyed (the deploy's destroy job or the reaper), this is expected.
@@ -71,6 +71,6 @@ Proves that an error reaches the owner (M0.9 acceptance). Run it at least once p
    - waits for `shipsure-<env>-worker-errors` to reach `ALARM`;
    - checks that the alarm's runbook link resolves to a section of this page;
    - waits for `OK` again.
-3. The owner confirms two emails from `shipsure-ops-alerts`, "ALARM" and "OK", each naming the alarm and the runbook link. Record the run id and the result in the progress note.
+3. The owner confirms the "ALARM" email from `shipsure-ops-alerts`, naming `shipsure-<env>-worker-errors` and its runbook link. The workflow itself checks that the alarm clears. Record the run id and the result in the progress note.
 
 If no email arrives while the workflow passed, the subscription is not confirmed: SNS → Topics → `shipsure-ops-alerts` → Subscriptions.
