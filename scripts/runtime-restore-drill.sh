@@ -33,6 +33,16 @@ case "$step" in
       echo "${copy} already exists; run the delete step first" >&2
       exit 1
     fi
+    # The Free plan refused a third database instance on 2026-12-19
+    # (InstanceQuotaExceeded with dev and staging running), so the copy needs
+    # the other environment's database to be gone.
+    others="$(aws rds describe-db-instances \
+      --query "DBInstances[?DBInstanceIdentifier!='${source_db}'].DBInstanceIdentifier" --output text)"
+    if [ -n "$others" ]; then
+      echo "another database is running (${others}); the Free plan allows no third instance." >&2
+      echo "Run the drill when only ${source_db} exists (after the other environment is destroyed)." >&2
+      exit 1
+    fi
     started="$(date -u +%s)"
     read -r subnet_group parameter_group security_group ca instance_class < <(
       aws rds describe-db-instances --db-instance-identifier "$source_db" --query \
