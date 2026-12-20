@@ -1,6 +1,6 @@
 # 0031. Observability baseline: OpenTelemetry through a collector sidecar, alarms on AWS metrics
 
-- Status: Proposed
+- Status: Accepted (owner merged PR #41, 2026-12-20)
 - Date: 2026-12-20
 - Deciders: owner
 - Implements: brief §4 ("OpenTelemetry → CloudWatch"), `AGENTS.md` §6 Observability, Phase 0 plan M0.9
