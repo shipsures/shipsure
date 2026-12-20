@@ -110,6 +110,17 @@ async fn main() -> Result<(), StartupError> {
     }
     // Flushes traces and metrics when main returns.
     let _telemetry = shipsure_telemetry::init("shipsure-worker")?;
+    // `shipsure-worker alarm-check`: a one-off task the alarm drill runs with
+    // the worker's task definition (M0.9 acceptance, decision 0031). It logs
+    // exactly one ERROR line, which the worker's error alarm must turn into
+    // an email to the owner, and touches nothing else.
+    if env::args().nth(1).as_deref() == Some("alarm-check") {
+        tracing::error!(
+            drill = true,
+            "alarm drill: deliberate error line, no action needed"
+        );
+        return Ok(());
+    }
     let pool = lazy_pool(&PoolConfig {
         connect: shipsure_db::Connect::from_env()?,
         root_cert: env::var_os("DB_ROOT_CERT").map(Into::into),

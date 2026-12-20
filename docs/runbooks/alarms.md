@@ -60,3 +60,17 @@
 1. Dashboard: "Recent ERROR lines" shows the lines, or run Logs Insights on `/shipsure/<env>/<service>`: `filter level = 'ERROR' or level = 'error'`.
 2. A line from the collector (stream `<service>/collector/…`) about exporting means telemetry is not reaching X-Ray or CloudWatch: check the task role's `telemetry` policy and the `xray` and `monitoring` endpoints. The service itself keeps working.
 3. **Alarm drill:** the `alarm-drill` workflow logs one `ERROR` line on purpose (`shipsure-worker alarm-check`) to prove this alarm reaches the owner (M0.9 acceptance). An alarm during a drill is expected.
+
+## Alarm drill
+
+Proves that an error reaches the owner (M0.9 acceptance). Run it at least once per phase, and after changing the alarms or the topic.
+
+1. Keep an environment running: `gh workflow run deploy -R shipsures/shipsure -f environment=dev -f keep_hours=1`, and wait for the deploy job to pass.
+2. `gh workflow run alarm-drill -R shipsures/shipsure -f environment=dev`. The workflow (`scripts/runtime-alarm-drill.sh`):
+   - runs `shipsure-worker alarm-check` with the worker's task definition, which logs one `ERROR` line;
+   - waits for `shipsure-<env>-worker-errors` to reach `ALARM`;
+   - checks that the alarm's runbook link resolves to a section of this page;
+   - waits for `OK` again.
+3. The owner confirms two emails from `shipsure-ops-alerts`, "ALARM" and "OK", each naming the alarm and the runbook link. Record the run id and the result in the progress note.
+
+If no email arrives while the workflow passed, the subscription is not confirmed: SNS → Topics → `shipsure-ops-alerts` → Subscriptions.

@@ -1,0 +1,84 @@
+# Alarm drill (M0.9 acceptance; docs/runbooks/alarms.md#error-log-lines):
+# log one deliberate ERROR line in the worker's log group and wait for the
+# worker's error alarm to fire (it emails shipsure-ops-alerts) and clear.
+# The environment's runtime layer must be running (deploy with keep_hours >= 1
+# first). Started by hand from main; the owner confirms the emails arrived.
+name: alarm-drill
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment whose alarm is drilled
+        type: choice
+        options: [dev, staging]
+        default: dev
+
+permissions: {}
+
+# bash with -eo pipefail: a failing command before a pipe (for example
+# `script | tee -a "$GITHUB_STEP_SUMMARY"`) fails the step. GitHub's default
+# for unset shells is `bash -e` without pipefail, which hid a failed restore
+# drill on 2026-12-19.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: runtime-${{ inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  MISE_VERSION: "2026.12.11"
+  MISE_ENV: ci
+
+jobs:
+  drill:
+    if: vars.AWS_ACCOUNT_READY == 'true'
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: infra/platform/runtime
+    steps:
+      - name: Refuse anything but main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "the drill runs from main only" >&2
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: opentofu
+          env: false
+      - name: Write settings and mask account ids
+        env:
+          TFVARS: ${{ secrets.RUNTIME_TFVARS }}
+          BACKEND: ${{ secrets.RUNTIME_BACKEND_HCL }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: bash ../../../scripts/runtime-settings.sh
+      - name: Assume the deploy role
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - name: Read the running environment
+        run: |
+          tofu init -input=false -no-color -backend-config=backend.hcl > /dev/null
+          tofu output -json > outputs.json
+          if [ "$(jq -r '.cluster.value // empty' outputs.json)" = "" ]; then
+            echo "the runtime layer is not running; deploy with keep_hours >= 1 first" >&2
+            exit 1
+          fi
+      - name: Drill the worker error alarm
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: bash ../../../scripts/runtime-alarm-drill.sh outputs.json "$ENVIRONMENT" | tee -a "$GITHUB_STEP_SUMMARY"
