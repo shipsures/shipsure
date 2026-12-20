@@ -16,4 +16,15 @@
 
 **Verified**
 - Web: 25 tests; lines **75.9% → 98.7%**; `proxy.ts` **64.7% → 100%** (the CSP middleware itself was untested). Lint and typecheck pass.
-- Rust: measured by this pull request's `rust` job; the numbers are in its summary. Not measured locally (an instrumented build needs several GB; the disk had about 0.7 GB free).
+- Rust, first CI measurement: **81.1% overall** (passes), critical code **86.2%** (fails 90%):
+  - `api/auth.rs` 63.0%, `api/oidc.rs` 80.0%, `api/signin.rs` 88.4%, `api/lib.rs` 92.8%;
+  - `routes`, `db/sessions`, `domain/permission` and `domain/session` at 100%.
+- The untested part of `auth.rs` was the **fetching of Cognito's signing keys** (`remote`/`refresh`). New unit tests in `auth.rs`, against a local key server:
+  - an unknown key id fetches the key set once, then validates;
+  - unknown key ids cannot force repeated fetches (one per five minutes);
+  - a failed fetch refuses the token;
+  - only RS256 tokens with a key id are considered, and malformed ones never trigger a fetch;
+  - the production validator fetches over HTTPS from the issuer, and its debug output shows no keys.
+
+  A small internal constructor (`fetching`) lets the tests use plain HTTP; production still builds an HTTPS-only client.
+- The final numbers are in this pull request's `rust` job. Coverage is not measured locally: an instrumented build needs several GB, and the disk had under 0.7 GB free.
