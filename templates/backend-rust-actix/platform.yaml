@@ -1,0 +1,29 @@
+# What this app needs from the cloud (docs/plan/05). It never says where
+# the app runs. The coding agent changes it together with the code that
+# needs it; every change here is reviewed (protected path).
+version: 1
+app: my-app
+
+services:
+  api:
+    runtime: rust
+    path: backend
+    port: 8080
+    size: small
+    health: /healthz
+    min_instances: 1
+
+web:
+  path: frontend
+  kind: static
+
+database:
+  engine: postgres
+  size: small
+  migrations: backend/migrations
+
+email:
+  enabled: true
+
+env:
+  LOG_LEVEL: info

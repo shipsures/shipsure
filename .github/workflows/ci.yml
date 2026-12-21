@@ -74,6 +74,71 @@ jobs:
           exit 1
       - run: cargo audit --no-fetch --db "$RUNNER_TEMP/advisory-db"
 
+  # App templates and the platform SDK (M1.3, docs/plan/07): each is its own
+  # Cargo workspace, as it will be in a customer's repository. Formatting,
+  # lints, supply-chain checks and tests, then the template backend starts
+  # against a real database and /healthz must answer.
+  templates:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: cargo-deny cargo-audit
+          env: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Format, lints and supply chain
+        run: |
+          for dir in packages/sdk-rust templates/backend-rust-actix/backend; do
+            echo "::group::$dir"
+            (cd "$dir" && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings)
+            cargo deny --manifest-path "$dir/Cargo.toml" check
+            echo "::endgroup::"
+          done
+      - name: Audit the lockfiles
+        run: |
+          for attempt in 1 2 3 4 5; do
+            rm -rf "$RUNNER_TEMP/advisory-db"
+            git clone --quiet --depth 1 https://github.com/RustSec/advisory-db.git "$RUNNER_TEMP/advisory-db" && break
+            sleep $((attempt * 10))
+          done
+          for lock in packages/sdk-rust/Cargo.lock templates/backend-rust-actix/backend/Cargo.lock; do
+            cargo audit --no-fetch --db "$RUNNER_TEMP/advisory-db" --file "$lock"
+          done
+      - name: SDK tests
+        working-directory: packages/sdk-rust
+        run: cargo test --locked
+      - name: Template backend tests
+        working-directory: templates/backend-rust-actix/backend
+        run: cargo test --locked
+      - name: Template backend starts and /healthz answers
+        working-directory: templates/backend-rust-actix/backend
+        run: |
+          cargo build --locked
+          APP_ORIGIN=http://localhost:5173 EMAIL_FROM=app@localhost PORT=18080 \
+            PLATFORM_LOCAL_DIR="$RUNNER_TEMP/platform-local" ./target/debug/app > "$RUNNER_TEMP/app.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/healthz; then echo; exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/app.log"
+          exit 1
+
   # Container images: built from the root Dockerfile on arm64 (the Fargate
   # architecture), then an SBOM (syft) and a vulnerability scan (grype) of
   # each. Any high or critical finding fails the job (docs/BRIEF.md §5).

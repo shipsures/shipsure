@@ -1,0 +1,45 @@
+[package]
+name = "app"
+description = "Backend for an app built on Shipsure (template backend-rust-actix)"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+publish = false
+
+# An app repository is its own workspace.
+[workspace]
+
+[dependencies]
+actix-web = { version = "=4.24.2", default-features = false, features = ["macros"] }
+argon2 = "=0.6.0"
+getrandom = "=0.4.4"
+hex = "=0.4.3"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+sha2 = "=0.11.3"
+# The platform SDK. In an app repository this is a pinned git dependency on
+# the published SDK; inside the platform repository it is the local copy.
+shipsure-sdk = { path = "../../../packages/sdk-rust" }
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "migrate", "macros", "uuid", "time"] }
+thiserror = "=2.0.21"
+time = { version = "=0.3.55", features = ["serde"] }
+tokio = { version = "=1.54.2", features = ["macros", "rt-multi-thread", "signal", "time"] }
+tracing = "=0.1.45"
+tracing-actix-web = "=0.7.26"
+tracing-subscriber = { version = "=0.3.24", features = ["json", "env-filter"] }
+uuid = { version = "=1.29.3", features = ["v4", "v7", "serde"] }
+
+[dev-dependencies]
+actix-http = "=3.23.2"
+tempfile = "=3.27.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
