@@ -36,6 +36,20 @@
 - **SDK fix:** the outbox writer now flushes. Tokio finishes file writes in the background, so a reader could miss the newest line. That caused the template test failure seen in CI on PR #61.
 - **Owner feedback (2026-12-21):** fewer, larger pull requests. M1.4 joins this pull request.
 
+- **M1.4, stack recommendation** (decision 0039):
+  - `templates/stack-rubric.yaml` v1, checked by `crates/domain/src/stack.rs`; every possible set of answers is tested;
+  - API: `GET /v1/stack/rubric`, `POST /v1/stack/recommendation`, and `GET/POST /v1/workspaces/{id}/projects`;
+  - the project form on the workspace page;
+  - `project.created` records the answers, recommended and chosen option, rubric version and template commit (`SHIPSURE_COMMIT` from the deploy);
+  - the Swedish browser test creates a project.
+
+## Tests run locally (whole pull request)
+
+- `cargo test --workspace --all-features`: 105 passed, 0 failed. This includes `projects_are_created_from_the_recommendation_and_audited`; the cross-tenant and role checks now cover the two project routes.
+- Web: 32 passed (97.8% lines); `next build` passed.
+- Templates: SDK 13 passed, backend 12 passed, React 6 passed, Next.js 12 passed; both combinations passed end to end.
+- **Not run locally:** the Playwright test, which needs staging. It runs in the deploy after merge.
+
 ## Notes
 
 - Port 8080 on the build machine belongs to another project. Local template runs use 18080.

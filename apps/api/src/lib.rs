@@ -9,6 +9,7 @@ pub mod me;
 pub mod oidc;
 pub mod openapi;
 pub mod problem;
+pub mod projects;
 pub mod ratelimit;
 pub mod routes;
 pub mod signin;

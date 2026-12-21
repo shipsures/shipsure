@@ -6,6 +6,7 @@
 !apps/api/
 !apps/worker/
 !crates/
+!templates/stack-rubric.yaml
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml

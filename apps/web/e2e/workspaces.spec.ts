@@ -3,6 +3,7 @@
 //   tester;
 // - the second tester cannot see the workspace until they accept;
 // - after accepting, they are a member with the invited role;
+// - the first tester creates a project from the stack recommendation;
 // - nobody can sign up on their own.
 // The deploy workflow creates both testers (scripts/e2e-user.sh), as an
 // admin would invite them, and checks that the pool allows no self sign-up.
@@ -46,6 +47,25 @@ test("a tester creates a workspace and invites a second tester, in Swedish", asy
   const workspaceUrl = page.url();
   await expect(page.getByRole("heading", { name })).toBeVisible();
   await expect(page.getByText("Din roll: Ägare")).toBeVisible();
+
+  // …creates a project from the recommendation (M1.4): an app for
+  // signed-in users, so the simpler kind is recommended…
+  const newProject = page.getByRole("region", { name: "Nytt projekt" });
+  await newProject.getByLabel("Namn på projektet").fill("Bokningar");
+  await newProject.getByRole("radio", { name: "Nej" }).check();
+  await newProject.getByRole("button", { name: "Visa rekommendation" }).click();
+  await expect(
+    newProject.getByText("Vi rekommenderar: Webbapp för inloggade användare"),
+  ).toBeVisible();
+  await expect(
+    newProject.getByText("Alternativ: Webbapp med sidor som visas direkt för alla"),
+  ).toBeVisible();
+  await newProject.getByRole("button", { name: "Använd rekommendationen" }).click();
+  await expect(
+    page
+      .getByRole("region", { name: "Projekt", exact: true })
+      .getByText("Bokningar (för inloggade användare)"),
+  ).toBeVisible();
 
   // …and invites the second as an editor.
   const inviteSection = page.getByRole("region", { name: "Bjud in någon" });

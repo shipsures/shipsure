@@ -75,6 +75,7 @@ Each option and why it was not chosen.
 | [0036](0036-workspace-access-api.md) | Workspace access: route roles, invitations bound to an address, a cap of three workspaces, per-route rate limits, idempotent create | Accepted (PR #58) |
 | [0037](0037-platform-admins-and-tester-invitations.md) | Platform admins with an authenticator app invite testers; platform audit log | Accepted (PR #59) |
 | [0038](0038-templates-and-sdk-layout.md) | Templates and the SDK as their own workspaces; template auth module design; frontend templates | Proposed |
+| [0039](0039-stack-recommendation.md) | Stack recommendation at project creation: rubric v1, cost difference, template commit in the audit log | Proposed |
 
 ## Open owner decisions
 

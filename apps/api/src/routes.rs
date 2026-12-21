@@ -26,8 +26,8 @@ use shipsure_domain::{
 };
 
 use crate::{
-    AppState, admin, auth::Caller, health, me, openapi, problem::ApiError, ratelimit::Limit,
-    signin, workspaces,
+    AppState, admin, auth::Caller, health, me, openapi, problem::ApiError, projects,
+    ratelimit::Limit, signin, workspaces,
 };
 
 /// What the gate found for a route that names a workspace: the caller's
@@ -175,6 +175,34 @@ fn workspace_routes() -> Vec<RouteSpec> {
             permission: Permission::Workspace(Role::Owner),
             limit: Limit::signed_in(30),
             register: |r| r.to(workspaces::remove),
+        },
+        RouteSpec {
+            method: Method::GET,
+            path: "/v1/workspaces/{workspace_id}/projects",
+            permission: Permission::Workspace(Role::Viewer),
+            limit: Limit::signed_in(120),
+            register: |r| r.to(projects::list),
+        },
+        RouteSpec {
+            method: Method::POST,
+            path: "/v1/workspaces/{workspace_id}/projects",
+            permission: Permission::Workspace(Role::Editor),
+            limit: Limit::signed_in(20),
+            register: |r| r.to(projects::create),
+        },
+        RouteSpec {
+            method: Method::GET,
+            path: "/v1/stack/rubric",
+            permission: Permission::Authenticated,
+            limit: Limit::signed_in(120),
+            register: |r| r.to(projects::rubric_view),
+        },
+        RouteSpec {
+            method: Method::POST,
+            path: "/v1/stack/recommendation",
+            permission: Permission::Authenticated,
+            limit: Limit::signed_in(60),
+            register: |r| r.to(projects::recommend),
         },
         RouteSpec {
             method: Method::POST,

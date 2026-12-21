@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { SESSION_COOKIE, Workspace, WorkspacePage, callApi, fetchMe } from "./api";
+import { RubricView, SESSION_COOKIE, Workspace, WorkspacePage, callApi, fetchMe } from "./api";
+import { askedAnswers, questionsFor } from "./stack";
 
 type Call = { url: string; init: RequestInit | undefined };
 
@@ -138,5 +139,43 @@ describe("callApi", () => {
       throw new Error("down");
     }) as typeof fetch;
     expect(await callApi("http://api", "/x", opts, failing)).toEqual({ kind: "unavailable" });
+  });
+});
+
+describe("questionsFor", () => {
+  const rubric = RubricView.parse({
+    version: 1,
+    backend: { id: "rust-actix", note: { sv: "s", en: "e" } },
+    questions: [
+      { id: "public_pages", text: { sv: "1", en: "1" } },
+      { id: "findable", ask_if: { public_pages: "yes" }, text: { sv: "2", en: "2" } },
+    ],
+    options: {
+      static: {
+        web_kind: "static",
+        name: { sv: "a", en: "a" },
+        detail: "d",
+        extra_monthly_cost_usd: 0,
+      },
+    },
+  });
+
+  it("asks a follow-up only after the answer it depends on", () => {
+    expect(questionsFor(rubric, {}).map((q) => q.id)).toEqual(["public_pages"]);
+    expect(questionsFor(rubric, { public_pages: "no" }).map((q) => q.id)).toEqual(["public_pages"]);
+    expect(questionsFor(rubric, { public_pages: "yes" }).map((q) => q.id)).toEqual([
+      "public_pages",
+      "findable",
+    ]);
+  });
+
+  it("drops answers to questions no longer asked", () => {
+    expect(askedAnswers(rubric, { public_pages: "no", findable: "yes" })).toEqual({
+      public_pages: "no",
+    });
+    expect(askedAnswers(rubric, { public_pages: "yes", findable: "yes" })).toEqual({
+      public_pages: "yes",
+      findable: "yes",
+    });
   });
 });

@@ -4,13 +4,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { MemberPage, Workspace, callApi } from "@/lib/api";
+import { MemberPage, ProjectPage, RubricView, Workspace, callApi } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { requestContext } from "@/lib/request";
 
 import { ActionForm, input } from "../../action-form";
 import { changeMember, invite } from "../../actions";
 import { ROLE_NAMES, roleLabel } from "../../roles";
+import { NewProject } from "./new-project";
 
 export const dynamic = "force-dynamic";
 
@@ -21,12 +22,17 @@ export default async function WorkspacePageView({ params }: { params: Promise<{ 
   if (!WORKSPACE_ID.test(id)) notFound();
   const ctx = await requestContext();
   const { locale } = ctx;
-  const [workspace, members] = await Promise.all([
+  const [workspace, members, projects, rubric] = await Promise.all([
     callApi(ctx.apiBase, `/v1/workspaces/${id}`, { sessionId: ctx.sessionId, schema: Workspace }),
     callApi(ctx.apiBase, `/v1/workspaces/${id}/members?limit=100`, {
       sessionId: ctx.sessionId,
       schema: MemberPage,
     }),
+    callApi(ctx.apiBase, `/v1/workspaces/${id}/projects?limit=100`, {
+      sessionId: ctx.sessionId,
+      schema: ProjectPage,
+    }),
+    callApi(ctx.apiBase, "/v1/stack/rubric", { sessionId: ctx.sessionId, schema: RubricView }),
   ]);
 
   const back = (
@@ -49,12 +55,65 @@ export default async function WorkspacePageView({ params }: { params: Promise<{ 
     );
   }
   const owner = workspace.data.role === "owner";
+  const canBuild = workspace.data.role !== "viewer";
 
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-6 p-8">
       {back}
       <h1 className="text-2xl font-semibold">{workspace.data.name}</h1>
       <p>{t(locale, "yourRole", { role: roleLabel(locale, workspace.data.role) })}</p>
+
+      <section aria-labelledby="projects" className="flex flex-col gap-3">
+        <h2 id="projects" className="text-xl font-semibold">
+          {t(locale, "projectsTitle")}
+        </h2>
+        {projects.kind === "ok" ? (
+          projects.data.items.length === 0 ? (
+            <p>{t(locale, "noProjects")}</p>
+          ) : (
+            <ul className="flex flex-col gap-1">
+              {projects.data.items.map((p) => (
+                <li key={p.id}>
+                  {p.name}{" "}
+                  <span className="text-neutral-600">
+                    ({t(locale, p.web_kind === "server" ? "kindServer" : "kindStatic")})
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )
+        ) : (
+          <p role="alert">{t(locale, "unavailable")}</p>
+        )}
+      </section>
+
+      {canBuild && rubric.kind === "ok" && (
+        <section aria-labelledby="new-project" className="flex flex-col gap-3">
+          <h2 id="new-project" className="text-xl font-semibold">
+            {t(locale, "newProject")}
+          </h2>
+          <NewProject
+            workspace={id}
+            rubric={rubric.data}
+            locale={locale}
+            text={{
+              projectName: t(locale, "projectName"),
+              answerYes: t(locale, "answerYes"),
+              answerNo: t(locale, "answerNo"),
+              answerUnsure: t(locale, "answerUnsure"),
+              showRecommendation: t(locale, "showRecommendation"),
+              weRecommend: t(locale, "weRecommend"),
+              theAlternative: t(locale, "theAlternative"),
+              costMore: t(locale, "costMore"),
+              costLess: t(locale, "costLess"),
+              costSame: t(locale, "costSame"),
+              technicalDetail: t(locale, "technicalDetail"),
+              useRecommendation: t(locale, "useRecommendation"),
+              useAlternative: t(locale, "useAlternative"),
+            }}
+          />
+        </section>
+      )}
 
       <section aria-labelledby="members" className="flex flex-col gap-3">
         <h2 id="members" className="text-xl font-semibold">

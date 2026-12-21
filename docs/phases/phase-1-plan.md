@@ -154,6 +154,8 @@ Acceptance
 
 ### M1.4 Stack recommendation at project creation
 
+> **Amended 2026-12-21** ([0039](../decisions/0039-stack-recommendation.md)): rubric version 1 asks two questions; the cost difference is shown in US dollars until the owner sets customer prices.
+
 Deliverables
 - **`templates/stack-rubric.yaml`** (version 1):
   - at most three plain-language questions;
