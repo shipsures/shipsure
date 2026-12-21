@@ -1,40 +1,41 @@
 # Current milestone
 
 - Phase: **1 — Walking skeleton** (plan: `docs/phases/phase-1-plan.md`, approved 2026-12-21; decision 0033). Phase 0 approved 2026-12-21.
-- Milestone: **M1.0 — Carry-overs and checks**:
-  - the alert-rule proofs (0032);
-  - whether AgentCore and the Bedrock models are covered by the Free plan credits;
-  - AgentCore `VPC` mode in a throwaway VPC.
+- Milestone: **M1.3 — Three templates and the `local` SDK**; M1.4 (stack recommendation) follows.
 - Last updated: 2026-12-21
 
 ## Where things stand
 
-- **Phase 0:** done and approved. Report: `docs/phases/phase-0-report.md`. Root MFA was still off at approval.
-- **Phase 1 plan** (M1.0–M1.10), decided in 0033:
-  - **the agent is model-neutral:** models on Amazon Bedrock in `eu-north-1`, paid by the AWS credits, with a USD 5 a month hard cap to start, chosen by the evaluation suite in M1.9;
-  - **sandboxes** run in the one account, for invited testers only;
-  - **app repositories** live in a separate GitHub organisation (`shipsures-apps`, which the owner creates at M1.5).
-- **Model access, tested 2026-12-21** (one call each):
-  - answer: Qwen3 Coder 480B/30B, Devstral 2, DeepSeek V3.2, GLM-5, Kimi K2.5, MiniMax M2.5, gpt-oss-120b, Nova Pro, Nova 2 Lite;
-  - refused: Claude, GPT-5.5, Grok 4.7, GLM-5.4.
-- **Threat model v1:** TM-047 to TM-054 and boundary B13 added.
-- `mise run verify-aws`: everything passes except root MFA. `verify-deploy-roles`: 64 of 64.
+- **Done in Phase 1:**
+  - **M1.0:**
+    - four of seven alert proofs;
+    - AgentCore is refused on the Free plan, so sandboxes run on Fargate (0034);
+    - findings: `docs/phases/phase-1-spikes.md`.
+  - **M1.1:** control-plane tables under row-level security (PR #57, decision 0035); migration 0004 ran on staging.
+  - **M1.2:** workspaces, members, invitations, route roles and rate limits (PR #58, 0036); admin-only tester invitations with an authenticator app, web pages in Swedish and English, and the Swedish browser test (PR #59, 0037).
+- **Model access, tested 2026-12-21:**
+  - answer: Qwen3 Coder, Devstral 2, DeepSeek V3.2, GLM-5, Kimi K2.5, MiniMax M2.5, gpt-oss-120b and Nova;
+  - refused: Claude, GPT-5.5, Grok 4.7 and GLM-5.4.
+- `mise run verify-aws`: everything passes except root MFA.
 
 ## Next
 
-1. **M1.0:**
-   - Billing: did spike S2 (AgentCore) and the model test calls come out of the credits? AWS lists AgentCore as "Paid plan exclusive"; if it is not usable, the fallback is Fargate sandboxes (decision note).
-   - The agent proves the security-group and KMS alert rules alone; then a guided run with the owner for the rest.
-   - AgentCore `VPC` mode: image pull, forced egress through a proxy, cost.
-2. **M1.1** (data model under row-level security) and **M1.3** (templates) can start in parallel after M1.0.
+1. **M1.3:** `templates/backend-rust-actix` (with the pre-built `auth` module), `templates/frontend-react-static`, `templates/frontend-nextjs`, `packages/sdk-rust` with the `local` back end, and template CI. `CODEOWNERS` must cover `templates/`.
+2. **M1.4:** `templates/stack-rubric.yaml` and project creation with one recommendation.
+3. **M1.5:** needs the owner's `shipsures-apps` organisation and platform GitHub App first.
+4. **Carry-overs:**
+   - two alert proofs need the owner (root sign-in, sign-in without MFA);
+   - re-check Bedrock billing before M1.8;
+   - the M1.2 browser test's first staging run.
 
 ## Owner items
 
 - [ ] Root MFA (still off at Phase 0 approval).
+- [ ] Become a platform admin: `docs/runbooks/platform-admins.md`.
 - [ ] Create the `shipsures-apps` GitHub organisation and the platform GitHub App (runbook at M1.5).
 - [ ] Trademark check and buying `shipsure.se`.
 - [ ] Record the Free plan sign-up date (2026-12-19) and credit balance in `private/aws-accounts.md`. Upgrade-or-close checkpoint around **2027-05-19** (decision 0029).
-- [ ] Build machine disk: nearly full at times. `colima delete -f && colima start` frees Docker's disk.
+- [ ] Build machine disk: when Docker fails with I/O errors, run `colima delete -f --data && colima start` (without `--data` the broken storage stays).
 
 ## Notes for the next session
 
@@ -49,3 +50,4 @@
 - **Deploys:** `gh workflow run deploy -f environment=staging -f keep_hours=N`; drills: `restore-drill`, `alarm-drill` (dev, `keep_hours` ≥ 1 first). The Free plan allows two RDS instances, so the restore drill needs the other environment down.
 - **New IAM policies:** run `tofu show -json <plan> | python3 -I scripts/validate-iam-policies.py`. Tag-isolation action lists come from `scripts/tag-checkable-actions.py`, not by hand.
 - Local Docker broke once when the disk filled up. CI builds every image, so local Docker is optional.
+- `bootstrap-apply` waits for the owner's approval in the `aws-bootstrap` environment (Review deployments). Until the runtime boundary is applied, the admin routes answer 503.
