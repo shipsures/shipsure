@@ -158,7 +158,7 @@ ENV RUSTUP_HOME=/opt/rust/rustup \
     CARGO_TERM_COLOR=never \
     NEXT_TELEMETRY_DISABLED=1 \
     HOME=/home/sandbox \
-    PATH=/opt/rust/cargo/bin:/usr/libexec/postgresql18:/usr/local/bin:/usr/bin:/bin
+    PATH=/opt/rust/cargo/bin:/usr/libexec/postgresql18:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 RUN [ "$(uname -m)" = aarch64 ] || { echo "the sandbox image is built for arm64 only" >&2; exit 1; } \
     && apk upgrade --no-cache \
     && apk add --no-cache git postgresql18 build-base curl ca-certificates \

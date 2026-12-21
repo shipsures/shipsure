@@ -39,6 +39,7 @@ locals {
 # --- Security groups ---------------------------------------------------------
 
 resource "aws_security_group" "sandbox" {
+  #checkov:skip=CKV2_AWS_5:Attached at run time: the worker starts each sandbox with it (RunTask) and the deploy's probe task uses it (decision 0041)
   name        = "${local.sandbox_prefix}-tasks"
   description = "Builder sandboxes: out only to the egress proxy, endpoints and S3; in only from the preview proxy"
   vpc_id      = data.aws_vpc.sandbox.id
@@ -548,6 +549,8 @@ resource "aws_lb" "egress" {
   load_balancer_type = "network"
   security_groups    = [aws_security_group.egress_lb.id]
   subnets            = local.sandbox_public_subnets
+
+  enable_cross_zone_load_balancing = true
 }
 
 resource "aws_lb_target_group" "egress" {
