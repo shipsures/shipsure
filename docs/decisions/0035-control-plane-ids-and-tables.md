@@ -1,6 +1,6 @@
 # 0035. Control-plane id format, new id prefixes, and two table changes
 
-- Status: Proposed (accepted when the owner merges the pull request that adds this note)
+- Status: Accepted (PR #57, merged by the owner 2026-12-21)
 - Date: 2026-12-21
 - Deciders: owner
 - Amends: `AGENTS.md` §11 (id prefixes), `docs/plan/16-platform-data-model-and-api.md` (core tables)

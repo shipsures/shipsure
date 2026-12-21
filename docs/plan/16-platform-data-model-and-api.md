@@ -5,6 +5,8 @@ The control plane keeps its state in one PostgreSQL database. Every table carrie
 ### Core tables
 
 > **Amended 2026-12-21** ([0035](../decisions/0035-control-plane-ids-and-tables.md)): `invitations` is a core table (workspace, email, role, inviter, token hash, expiry, acceptance), and builder sessions are stored as `builder_sessions`, because `sessions` holds sign-in sessions (decision 0027).
+>
+> **Amended 2026-12-21** ([0036](../decisions/0036-workspace-access-api.md)): `workspaces` records who created it and the create request's idempotency key (`created_by`, `creation_key`), for the cap of three workspaces per person and safe retries.
 
 | Table | Holds | Key fields |
 | --- | --- | --- |

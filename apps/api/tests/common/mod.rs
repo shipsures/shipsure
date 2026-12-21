@@ -128,6 +128,7 @@ pub fn oidc(domain: &str) -> Arc<OidcClient> {
 
 pub fn state(jwks: &JwkSet) -> AppState {
     AppState {
+        limiter: std::sync::Arc::default(),
         auth: Arc::new(TokenValidator::with_keys(ISSUER, CLIENT, jwks)),
         db: unreachable_pool(),
         oidc: oidc("https://auth.platform.test"),

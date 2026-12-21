@@ -114,7 +114,7 @@ impl OidcClient {
             .append_pair("response_type", "code")
             .append_pair("client_id", &self.config.client_id)
             .append_pair("redirect_uri", &self.redirect_uri())
-            .append_pair("scope", "openid")
+            .append_pair("scope", "openid email")
             .append_pair("state", state)
             .append_pair("nonce", nonce)
             .append_pair("code_challenge", &pkce_challenge(code_verifier))

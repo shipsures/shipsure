@@ -14,6 +14,7 @@ mod common;
 
 fn state() -> Result<AppState, shipsure_db::DbError> {
     Ok(AppState {
+        limiter: std::sync::Arc::default(),
         auth: Arc::new(TokenValidator::with_keys(
             "https://issuer.invalid",
             "client",

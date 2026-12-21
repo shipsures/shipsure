@@ -1,0 +1,788 @@
+//! Workspaces, members and invitations over HTTP (M1.2), against real
+//! PostgreSQL with the API connected as the application role, so row-level
+//! security applies exactly as in staging.
+//!
+//! The cross-tenant and role tests walk the route table: every route that
+//! names a workspace is called by a member of another workspace, by members
+//! whose role is too low, by a signed-in person with no workspace rights and
+//! anonymously. A new workspace route is covered without anyone writing a
+//! test for it (TM-008, TM-047, TM-050).
+
+use std::{sync::Arc, time::Duration};
+
+use actix_web::{
+    http::{Method, StatusCode},
+    test as atest,
+};
+use serde_json::{Value, json};
+use shipsure_api::{AppState, app, auth::TokenValidator, routes};
+use shipsure_db::{PgPool, PoolConfig, lazy_pool, migrate, testing::TestDatabase};
+use shipsure_domain::{Permission, Role, ids::UserId};
+
+#[cfg(test)]
+mod common;
+use common::*;
+
+#[cfg(test)]
+fn email(local: &str) -> String {
+    format!("{local}{}example.test", '@')
+}
+
+#[cfg(test)]
+struct Harness {
+    state: AppState,
+    issuer: Issuer,
+    admin: PgPool,
+    _db: TestDatabase,
+}
+
+#[cfg(test)]
+async fn harness() -> Harness {
+    let db = TestDatabase::start().expect("postgres");
+    let admin = lazy_pool(&PoolConfig {
+        connect: shipsure_db::Connect::Url(db.url.clone()),
+        root_cert: None,
+        max_connections: 2,
+        acquire_timeout: Duration::from_secs(5),
+        require_tls: false,
+    })
+    .expect("admin pool");
+    migrate(&admin).await.expect("migrate");
+    shipsure_db::set_app_role_password(&admin, "app password")
+        .await
+        .expect("password");
+    let app_pool = lazy_pool(&PoolConfig {
+        connect: shipsure_db::Connect::Parts {
+            host: "127.0.0.1".to_owned(),
+            port: db.port,
+            database: "postgres".to_owned(),
+            user: shipsure_db::APP_ROLE.to_owned(),
+            password: "app password".to_owned(),
+        },
+        root_cert: None,
+        max_connections: 4,
+        acquire_timeout: Duration::from_secs(5),
+        require_tls: false,
+    })
+    .expect("app pool");
+    let issuer = Issuer::new();
+    let jwks = issuer.jwks(KID);
+    Harness {
+        state: AppState {
+            auth: Arc::new(TokenValidator::with_keys(ISSUER, CLIENT, &jwks)),
+            db: app_pool,
+            oidc: oidc("https://auth.platform.test"),
+            limiter: Arc::default(),
+        },
+        issuer,
+        admin,
+        _db: db,
+    }
+}
+
+/// A signed-in person: their user id and a bearer token.
+#[cfg(test)]
+struct Person {
+    id: UserId,
+    token: String,
+}
+
+#[cfg(test)]
+impl Harness {
+    fn token_for(&self, subject: &str) -> String {
+        let mut claims = access_claims();
+        claims["sub"] = json!(subject);
+        self.issuer.token(&claims)
+    }
+
+    /// Someone who signed in with a verified address.
+    async fn person(&self, name: &str) -> Person {
+        let id = shipsure_db::tenancy::ensure_user(&self.state.db, name, &email(name))
+            .await
+            .expect("user");
+        Person {
+            id,
+            token: self.token_for(name),
+        }
+    }
+
+    async fn count(&self, sql: &str) -> i64 {
+        shipsure_db::sqlx::query_scalar(shipsure_db::sqlx::AssertSqlSafe(sql.to_owned()))
+            .fetch_one(&self.admin)
+            .await
+            .expect("count")
+    }
+}
+
+#[cfg(test)]
+async fn call<S, B>(
+    srv: &S,
+    method: Method,
+    uri: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value)
+where
+    S: actix_web::dev::Service<
+            actix_http::Request,
+            Response = actix_web::dev::ServiceResponse<B>,
+            Error = actix_web::Error,
+        >,
+    B: actix_web::body::MessageBody,
+{
+    let mut req = atest::TestRequest::default().method(method).uri(uri);
+    if let Some(t) = token {
+        req = req.insert_header(("authorization", format!("Bearer {t}")));
+    }
+    if let Some(b) = body {
+        req = req.set_json(b);
+    }
+    let res = atest::call_service(srv, req.to_request()).await;
+    let status = res.status();
+    let bytes = atest::read_body(res).await;
+    let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, value)
+}
+
+#[cfg(test)]
+macro_rules! call {
+    ($srv:expr, $method:ident, $uri:expr, $who:expr) => {
+        call($srv, Method::$method, &$uri, Some(&$who.token), None)
+    };
+    ($srv:expr, $method:ident, $uri:expr, $who:expr, $body:expr) => {
+        call($srv, Method::$method, &$uri, Some(&$who.token), Some($body))
+    };
+}
+
+/// The path of `spec` for `workspace` and `member`, and a valid body.
+#[cfg(test)]
+fn request_for(spec: &routes::RouteSpec, workspace: &str, member: &str) -> (String, Option<Value>) {
+    let path = spec
+        .path
+        .replace("{workspace_id}", workspace)
+        .replace("{user_id}", member);
+    let body = match (spec.method.as_str(), spec.path) {
+        ("POST", p) if p.ends_with("/invitations") => {
+            Some(json!({ "email": email("newcomer"), "role": "viewer" }))
+        }
+        ("PUT", _) => Some(json!({ "role": "viewer" })),
+        _ => None,
+    };
+    (path, body)
+}
+
+#[cfg(test)]
+fn workspace_routes() -> Vec<routes::RouteSpec> {
+    routes::table()
+        .into_iter()
+        .filter(|r| matches!(r.permission, Permission::Workspace(_)))
+        .collect()
+}
+
+#[test]
+fn every_workspace_route_names_its_workspace() {
+    let routes = workspace_routes();
+    assert!(routes.len() >= 5, "workspace routes missing from the table");
+    for spec in &routes {
+        assert!(
+            spec.path.contains(routes::WORKSPACE_SEGMENT),
+            "{} {} has a workspace permission but no {{workspace_id}}",
+            spec.method,
+            spec.path
+        );
+    }
+    // And every route that names a workspace checks membership.
+    for spec in routes::table() {
+        if spec.path.contains(routes::WORKSPACE_SEGMENT) {
+            assert!(
+                matches!(spec.permission, Permission::Workspace(_)),
+                "{} {} names a workspace without a workspace permission",
+                spec.method,
+                spec.path
+            );
+        }
+    }
+}
+
+#[actix_web::test]
+async fn create_invite_accept_and_list() {
+    let h = harness().await;
+    let srv = atest::init_service(app(h.state.clone())).await;
+    let alice = h.person("alice").await;
+    let bob = h.person("bob").await;
+
+    let (status, ws) = call!(
+        &srv,
+        POST,
+        "/v1/workspaces",
+        alice,
+        json!({ "name": "  Alice AB " })
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(ws["name"], "Alice AB");
+    assert_eq!(ws["role"], "owner");
+    let id = ws["id"].as_str().expect("id").to_owned();
+    assert!(id.starts_with("ws_"));
+
+    let (status, got) = call!(&srv, GET, format!("/v1/workspaces/{id}"), alice).await;
+    assert_eq!((status, &got), (StatusCode::OK, &ws));
+
+    let (status, inv) = call!(
+        &srv,
+        POST,
+        format!("/v1/workspaces/{id}/invitations"),
+        alice,
+        json!({ "email": email("BOB"), "role": "editor" })
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let token = inv["token"].as_str().expect("token").to_owned();
+    assert_eq!(token.len(), 43);
+    assert!(inv["expires_at"].as_str().expect("expiry").ends_with('Z'));
+    // Only the hash is stored.
+    assert_eq!(
+        h.count(&format!(
+            "SELECT count(*) FROM invitations WHERE token_hash = sha256('{token}'::bytea)"
+        ))
+        .await,
+        1
+    );
+
+    // Before accepting, bob sees nothing of it.
+    let (status, _) = call!(&srv, GET, format!("/v1/workspaces/{id}"), bob).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, joined) = call!(
+        &srv,
+        POST,
+        "/v1/invitations/accept",
+        bob,
+        json!({ "token": token })
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(joined["id"], json!(id));
+    assert_eq!(joined["role"], "editor");
+    // A used invitation does not work again.
+    let (status, _) = call!(
+        &srv,
+        POST,
+        "/v1/invitations/accept",
+        bob,
+        json!({ "token": token })
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, members) = call!(&srv, GET, format!("/v1/workspaces/{id}/members"), bob).await;
+    assert_eq!(status, StatusCode::OK);
+    let roles: Vec<_> = members["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|m| {
+            (
+                m["user_id"].as_str().expect("id").to_owned(),
+                m["role"].clone(),
+            )
+        })
+        .collect();
+    let mut expected = vec![
+        (alice.id.to_string(), json!("owner")),
+        (bob.id.to_string(), json!("editor")),
+    ];
+    expected.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(roles, expected);
+    assert_eq!(members["next"], Value::Null);
+
+    let (status, list) = call!(&srv, GET, "/v1/workspaces", bob).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list["items"], json!([joined]));
+
+    // Every change is in the audit log.
+    let actions: Vec<String> = shipsure_db::sqlx::query_scalar(
+        "SELECT action FROM audit_events WHERE workspace_id = $1 ORDER BY id",
+    )
+    .bind(&id)
+    .fetch_all(&h.admin)
+    .await
+    .expect("audit");
+    assert_eq!(
+        actions,
+        ["workspace.created", "invitation.created", "member.joined"]
+    );
+}
+
+#[actix_web::test]
+async fn invitations_are_bound_to_their_address_and_expire() {
+    let h = harness().await;
+    let srv = atest::init_service(app(h.state.clone())).await;
+    let alice = h.person("alice").await;
+    let carol = h.person("carol").await;
+    let (_, ws) = call!(&srv, POST, "/v1/workspaces", alice, json!({ "name": "A" })).await;
+    let id = ws["id"].as_str().expect("id").to_owned();
+    let uri = format!("/v1/workspaces/{id}/invitations");
+    let invite = |who: &str| {
+        call(
+            &srv,
+            Method::POST,
+            &uri,
+            Some(&alice.token),
+            Some(json!({ "email": email(who), "role": "viewer" })),
+        )
+    };
+
+    // Carol holds a link meant for dave: refused.
+    let (_, for_dave) = invite("dave").await;
+    let (status, _) = call!(
+        &srv,
+        POST,
+        "/v1/invitations/accept",
+        carol,
+        json!({ "token": for_dave["token"] })
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Inviting the same address again replaces the earlier invitation.
+    let (_, first) = invite("carol").await;
+    let (_, second) = invite("carol").await;
+    let (status, _) = call!(
+        &srv,
+        POST,
+        "/v1/invitations/accept",
+        carol,
+        json!({ "token": first["token"] })
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // An expired invitation is refused.
+    shipsure_db::sqlx::query("UPDATE invitations SET expires_at = now() - interval '1 second'")
+        .execute(&h.admin)
+        .await
+        .expect("expire");
+    let (status, _) = call!(
+        &srv,
+        POST,
+        "/v1/invitations/accept",
+        carol,
+        json!({ "token": second["token"] })
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Made-up and oversized tokens are refused alike.
+    for token in [json!("made-up"), json!("x".repeat(500)), json!("")] {
+        let (status, _) = call!(
+            &srv,
+            POST,
+            "/v1/invitations/accept",
+            carol,
+            json!({ "token": token })
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    assert_eq!(
+        h.count("SELECT count(*) FROM memberships").await,
+        1,
+        "only alice is a member"
+    );
+}
+
+/// Every workspace route, called on workspace A by the owner of workspace B,
+/// is refused, and A is unchanged (TM-008).
+#[actix_web::test]
+async fn no_workspace_route_reaches_another_workspace() {
+    let h = harness().await;
+    let srv = atest::init_service(app(h.state.clone())).await;
+    let alice = h.person("alice").await;
+    let bob = h.person("bob").await;
+    let mallory = h.person("mallory").await;
+    let (_, a) = call!(&srv, POST, "/v1/workspaces", alice, json!({ "name": "A" })).await;
+    let a = a["id"].as_str().expect("id").to_owned();
+    let (_, inv) = call!(
+        &srv,
+        POST,
+        format!("/v1/workspaces/{a}/invitations"),
+        alice,
+        json!({ "email": email("bob"), "role": "editor" })
+    )
+    .await;
+    call!(
+        &srv,
+        POST,
+        "/v1/invitations/accept",
+        bob,
+        json!({ "token": inv["token"] })
+    )
+    .await;
+    let (status, _) = call!(
+        &srv,
+        POST,
+        "/v1/workspaces",
+        mallory,
+        json!({ "name": "B" })
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let state = "SELECT (SELECT count(*) FROM memberships)
+                      + (SELECT count(*) FROM invitations) * 1000
+                      + (SELECT count(*) FROM audit_events) * 1000000
+                      + (SELECT count(*) FROM memberships WHERE role = 'owner') * 1000000000";
+    let before = h.count(state).await;
+    let routes = workspace_routes();
+    for spec in &routes {
+        for target in [a.as_str(), "ws_00000000000000000000000000", "not-an-id"] {
+            let (path, body) = request_for(spec, target, bob.id.as_str());
+            let (status, problem) =
+                call(&srv, spec.method.clone(), &path, Some(&mallory.token), body).await;
+            assert_eq!(
+                status,
+                StatusCode::FORBIDDEN,
+                "{} {path} as another workspace's owner",
+                spec.method
+            );
+            assert_eq!(problem["status"], 403);
+        }
+    }
+    assert_eq!(h.count(state).await, before, "workspace A changed");
+}
+
+/// Members whose role is too low are refused on every route that needs more
+/// (TM-050); anonymous callers get 401 and people with no user record 403
+/// (TM-047).
+#[actix_web::test]
+async fn every_workspace_route_checks_the_role() {
+    let h = harness().await;
+    let srv = atest::init_service(app(h.state.clone())).await;
+    let alice = h.person("alice").await;
+    let (_, ws) = call!(&srv, POST, "/v1/workspaces", alice, json!({ "name": "A" })).await;
+    let id = ws["id"].as_str().expect("id").to_owned();
+    let mut members = Vec::new();
+    for (name, role) in [("vera", Role::Viewer), ("eddie", Role::Editor)] {
+        let person = h.person(name).await;
+        let (_, inv) = call!(
+            &srv,
+            POST,
+            format!("/v1/workspaces/{id}/invitations"),
+            alice,
+            json!({ "email": email(name), "role": role.as_str() })
+        )
+        .await;
+        let (status, _) = call!(
+            &srv,
+            POST,
+            "/v1/invitations/accept",
+            person,
+            json!({ "token": inv["token"] })
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        members.push((person, role));
+    }
+    let nobody = Person {
+        id: alice.id.clone(),
+        token: h.token_for("signed-in-but-never-recorded"),
+    };
+    let before = h.count("SELECT count(*) FROM audit_events").await;
+
+    for spec in workspace_routes() {
+        let Permission::Workspace(required) = spec.permission else {
+            continue;
+        };
+        for (person, role) in &members {
+            if role.includes(required) {
+                continue;
+            }
+            let (path, body) = request_for(&spec, &id, alice.id.as_str());
+            let (status, _) =
+                call(&srv, spec.method.clone(), &path, Some(&person.token), body).await;
+            assert_eq!(
+                status,
+                StatusCode::FORBIDDEN,
+                "{} {path} as {role:?}",
+                spec.method
+            );
+        }
+        let (path, body) = request_for(&spec, &id, alice.id.as_str());
+        let (status, _) = call(&srv, spec.method.clone(), &path, None, body.clone()).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "{} {path} anonymous",
+            spec.method
+        );
+        let (status, _) = call(&srv, spec.method.clone(), &path, Some(&nobody.token), body).await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "{} {path} with no user",
+            spec.method
+        );
+    }
+    assert_eq!(h.count("SELECT count(*) FROM audit_events").await, before);
+
+    // Viewers and editors can read.
+    for (person, _) in &members {
+        let (status, _) = call!(&srv, GET, format!("/v1/workspaces/{id}/members"), person).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    // Without a user record there are no workspace rights at all.
+    for (method, uri, body) in [
+        (Method::POST, "/v1/workspaces", Some(json!({ "name": "X" }))),
+        (Method::GET, "/v1/workspaces", None),
+        (
+            Method::POST,
+            "/v1/invitations/accept",
+            Some(json!({ "token": "t" })),
+        ),
+    ] {
+        let (status, _) = call(&srv, method, uri, Some(&nobody.token), body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+    }
+}
+
+#[actix_web::test]
+async fn the_last_owner_stays() {
+    let h = harness().await;
+    let srv = atest::init_service(app(h.state.clone())).await;
+    let alice = h.person("alice").await;
+    let bob = h.person("bob").await;
+    let (_, ws) = call!(&srv, POST, "/v1/workspaces", alice, json!({ "name": "A" })).await;
+    let id = ws["id"].as_str().expect("id").to_owned();
+    let me = format!("/v1/workspaces/{id}/members/{}", alice.id);
+    let them = format!("/v1/workspaces/{id}/members/{}", bob.id);
+
+    let (status, _) = call!(&srv, PUT, me, alice, json!({ "role": "editor" })).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = call!(&srv, DELETE, me, alice).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    // Not a member yet.
+    let (status, _) = call!(&srv, PUT, them, alice, json!({ "role": "owner" })).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call!(&srv, DELETE, them, alice).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call!(
+        &srv,
+        DELETE,
+        format!("/v1/workspaces/{id}/members/bogus"),
+        alice
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (_, inv) = call!(
+        &srv,
+        POST,
+        format!("/v1/workspaces/{id}/invitations"),
+        alice,
+        json!({ "email": email("bob"), "role": "viewer" })
+    )
+    .await;
+    call!(
+        &srv,
+        POST,
+        "/v1/invitations/accept",
+        bob,
+        json!({ "token": inv["token"] })
+    )
+    .await;
+    let (status, _) = call!(&srv, PUT, them, alice, json!({ "role": "owner" })).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    // Setting the same role again is a no-op.
+    let (status, _) = call!(&srv, PUT, them, alice, json!({ "role": "owner" })).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    // With two owners, one may step down, and then the other stays.
+    let (status, _) = call!(&srv, PUT, me, alice, json!({ "role": "viewer" })).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call!(&srv, DELETE, them, bob).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = call!(&srv, DELETE, me, bob).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    // Removed: alice no longer sees the workspace.
+    let (status, _) = call!(&srv, GET, format!("/v1/workspaces/{id}"), alice).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        h.count("SELECT count(*) FROM memberships WHERE role = 'owner'")
+            .await,
+        1
+    );
+}
+
+#[actix_web::test]
+async fn creating_is_capped_and_idempotent() {
+    let h = harness().await;
+    let srv = atest::init_service(app(h.state.clone())).await;
+    let alice = h.person("alice").await;
+    let create = |key: Option<&str>| {
+        let mut req = atest::TestRequest::post()
+            .uri("/v1/workspaces")
+            .insert_header(("authorization", format!("Bearer {}", alice.token)))
+            .set_json(json!({ "name": "A" }));
+        if let Some(k) = key {
+            req = req.insert_header(("idempotency-key", k.to_owned()));
+        }
+        req.to_request()
+    };
+    let first = atest::call_service(&srv, create(Some("key-1"))).await;
+    assert_eq!(first.status(), StatusCode::CREATED);
+    let first: Value = atest::read_body_json(first).await;
+    let again = atest::call_service(&srv, create(Some("key-1"))).await;
+    assert_eq!(again.status(), StatusCode::OK);
+    let again: Value = atest::read_body_json(again).await;
+    assert_eq!(first, again);
+
+    for key in ["", "has space", &"k".repeat(129)] {
+        let res = atest::call_service(&srv, create(Some(key))).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{key:?}");
+    }
+    for _ in 1..shipsure_api::workspaces::MAX_WORKSPACES_PER_USER {
+        let res = atest::call_service(&srv, create(None)).await;
+        assert_eq!(res.status(), StatusCode::CREATED);
+    }
+    let res = atest::call_service(&srv, create(None)).await;
+    assert_eq!(res.status(), StatusCode::CONFLICT, "over the cap");
+    // A replay still answers once the cap is reached.
+    let res = atest::call_service(&srv, create(Some("key-1"))).await;
+    assert_eq!(res.status(), StatusCode::OK);
+
+    // Pages of one.
+    let (_, page) = call!(&srv, GET, "/v1/workspaces?limit=1", alice).await;
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(1));
+    let next = page["next"].as_str().expect("next").to_owned();
+    let (_, rest) = call!(
+        &srv,
+        GET,
+        format!("/v1/workspaces?limit=5&after={next}"),
+        alice
+    )
+    .await;
+    assert_eq!(rest["items"].as_array().map(Vec::len), Some(2));
+    assert_eq!(rest["next"], Value::Null);
+    let (status, _) = call!(
+        &srv,
+        GET,
+        format!(
+            "/v1/workspaces/{}/members?limit=1",
+            first["id"].as_str().expect("id")
+        ),
+        alice
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[actix_web::test]
+async fn bad_input_is_a_problem_400() {
+    let h = harness().await;
+    let srv = atest::init_service(app(h.state.clone())).await;
+    let alice = h.person("alice").await;
+    let (_, ws) = call!(&srv, POST, "/v1/workspaces", alice, json!({ "name": "A" })).await;
+    let id = ws["id"].as_str().expect("id").to_owned();
+    for (method, uri, body) in [
+        (
+            Method::POST,
+            "/v1/workspaces".to_owned(),
+            json!({ "name": "" }),
+        ),
+        (
+            Method::POST,
+            "/v1/workspaces".to_owned(),
+            json!({ "name": "x".repeat(101) }),
+        ),
+        (
+            Method::POST,
+            "/v1/workspaces".to_owned(),
+            json!({ "name": "a\u{0007}b" }),
+        ),
+        (
+            Method::POST,
+            "/v1/workspaces".to_owned(),
+            json!({ "name": "A", "extra": 1 }),
+        ),
+        (
+            Method::POST,
+            format!("/v1/workspaces/{id}/invitations"),
+            json!({ "email": "nope", "role": "viewer" }),
+        ),
+        (
+            Method::POST,
+            format!("/v1/workspaces/{id}/invitations"),
+            json!({ "email": email("x"), "role": "admin" }),
+        ),
+        (
+            Method::PUT,
+            format!("/v1/workspaces/{id}/members/{}", alice.id),
+            json!({ "role": "root" }),
+        ),
+    ] {
+        let (status, problem) =
+            call(&srv, method, &uri, Some(&alice.token), Some(body.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{uri} {body}");
+        assert_eq!(problem["status"], 400, "problem details for {uri} {body}");
+    }
+    for query in ["limit=0", "limit=101", "limit=x", "after=nope"] {
+        for path in [
+            "/v1/workspaces".to_owned(),
+            format!("/v1/workspaces/{id}/members"),
+        ] {
+            let (status, _) = call!(&srv, GET, format!("{path}?{query}"), alice).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{path}?{query}");
+        }
+    }
+}
+
+/// Each signed-in caller has their own count per route (TM-013).
+#[actix_web::test]
+async fn routes_are_rate_limited_per_caller() {
+    let h = harness().await;
+    let srv = atest::init_service(app(h.state.clone())).await;
+    let alice = h.person("alice").await;
+    let bob = h.person("bob").await;
+    let limit = routes::table()
+        .into_iter()
+        .find(|r| r.path == "/v1/invitations/accept")
+        .expect("route")
+        .limit
+        .per_caller;
+    for _ in 0..limit {
+        let (status, _) = call!(
+            &srv,
+            POST,
+            "/v1/invitations/accept",
+            alice,
+            json!({ "token": "t" })
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    let (status, problem) = call!(
+        &srv,
+        POST,
+        "/v1/invitations/accept",
+        alice,
+        json!({ "token": "t" })
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(problem["status"], 429);
+    let (status, _) = call!(
+        &srv,
+        POST,
+        "/v1/invitations/accept",
+        bob,
+        json!({ "token": "t" })
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "another caller is not affected"
+    );
+    let (status, _) = call!(&srv, GET, "/v1/workspaces", alice).await;
+    assert_eq!(status, StatusCode::OK, "another route is not affected");
+}

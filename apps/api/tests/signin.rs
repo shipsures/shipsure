@@ -37,6 +37,8 @@ mod support {
         pub challenge: String,
         /// Nonce to put in the ID token.
         pub nonce: String,
+        /// Extra ID-token claims (for example `email` and `email_verified`).
+        pub extra: serde_json::Map<String, serde_json::Value>,
     }
 
     pub struct FakeCognito {
@@ -74,8 +76,12 @@ mod support {
         if !valid {
             return HttpResponse::BadRequest().json(json!({ "error": "invalid_grant" }));
         }
+        let mut claims = id_claims(&expect.nonce);
+        if let Some(map) = claims.as_object_mut() {
+            map.extend(expect.extra.clone());
+        }
         HttpResponse::Ok().json(json!({
-            "id_token": fake.issuer.token(&id_claims(&expect.nonce)),
+            "id_token": fake.issuer.token(&claims),
             "access_token": "not-used", "token_type": "Bearer", "expires_in": 3600,
         }))
     }
@@ -120,6 +126,7 @@ mod support {
 
         Harness {
             state: AppState {
+                limiter: std::sync::Arc::default(),
                 auth: Arc::new(TokenValidator::with_keys(ISSUER, CLIENT, &jwks)),
                 db: pool,
                 oidc: oidc(&format!("http://127.0.0.1:{port}")),
@@ -153,7 +160,7 @@ mod support {
         for (k, v) in [
             ("response_type", "code"),
             ("client_id", CLIENT),
-            ("scope", "openid"),
+            ("scope", "openid email"),
             ("code_challenge_method", "S256"),
         ] {
             assert_eq!(param(&url, k), v, "{k}");
@@ -443,7 +450,8 @@ async fn cookie_changes_need_a_same_origin_request() {
     let (session, _) = sign_in(&srv, &h, "/").await;
     let post = |origin: Option<&str>| {
         let mut req = atest::TestRequest::post()
-            .uri("/v1/me")
+            .uri("/v1/invitations/accept")
+            .set_json(serde_json::json!({ "token": "unknown" }))
             .insert_header((header::COOKIE, format!("{COOKIE_NAME}={}", session.clone())));
         if let Some(o) = origin {
             req = req.insert_header((header::ORIGIN, o.to_owned()));
@@ -461,10 +469,11 @@ async fn cookie_changes_need_a_same_origin_request() {
             .status(),
         StatusCode::UNAUTHORIZED
     );
-    // Same origin: authenticated, then refused only because /v1/me is GET-only.
+    // Same origin: authenticated, then refused only because this test user
+    // signed in without a verified address and so has no workspace rights.
     assert_eq!(
         atest::call_service(&srv, post(Some(ORIGIN))).await.status(),
-        StatusCode::METHOD_NOT_ALLOWED
+        StatusCode::FORBIDDEN
     );
 }
 
@@ -502,4 +511,32 @@ async fn sign_out_ends_the_session() {
         me_with_cookie(&srv, &session).await,
         StatusCode::UNAUTHORIZED
     );
+}
+
+/// A sign-in with a verified address creates the user record that workspace
+/// rights hang on; an unverified or missing address creates none (TM-047).
+#[actix_web::test]
+async fn only_a_verified_address_creates_a_user() {
+    let at = '@';
+    for (extra, creates) in [
+        (
+            json!({ "email": format!("tester{at}example.test"), "email_verified": true }),
+            true,
+        ),
+        (
+            json!({ "email": format!("tester{at}example.test"), "email_verified": false }),
+            false,
+        ),
+        (json!({ "email": format!("tester{at}example.test") }), false),
+        (json!({}), false),
+    ] {
+        let h = harness().await;
+        h.fake.expect.lock().expect("lock").extra = extra.as_object().cloned().unwrap_or_default();
+        let srv = atest::init_service(app(h.state.clone())).await;
+        let _ = sign_in(&srv, &h, "/").await;
+        let user = shipsure_db::workspaces::user_for_subject(&h.state.db, "user-123")
+            .await
+            .expect("lookup");
+        assert_eq!(user.is_some(), creates, "{extra}");
+    }
 }
