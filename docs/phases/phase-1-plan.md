@@ -1,11 +1,11 @@
 # Phase 1 plan: Walking skeleton
 
-- Status: **Proposed. Waiting for the owner's approval.** No Phase 1 code is written before the owner approves this plan (`AGENTS.md` §8).
+- Status: **Approved by the owner 2026-12-21** (PR #54).
 - Source of scope and gate: `docs/plan/19-build-roadmap.md`, Phase 1.
 - Decisions this plan rests on:
   - [0029](../decisions/0029-demo-build-one-free-account.md): one Free plan account;
   - [0032](../decisions/0032-phase-0-deferrals.md): S1 and the alert proofs move here;
-  - [0033](../decisions/0033-phase-1-free-build.md) (Proposed, in the same pull request): a model-neutral agent on Bedrock, testers-only sandboxes, app repositories in their own organisation.
+  - [0033](../decisions/0033-phase-1-free-build.md) (Accepted, PR #54): a model-neutral agent on Bedrock, testers-only sandboxes, app repositories in their own organisation.
 - Threat model: v1 (`docs/threat-model/`, updated in the same pull request). New threats: TM-047 to TM-054. Updated: TM-005, TM-011.
 - Goal: a customer can create a project, describe a change and see it in a live preview.
 

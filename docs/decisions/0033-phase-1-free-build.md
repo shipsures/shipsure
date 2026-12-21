@@ -1,6 +1,6 @@
 # 0033. Phase 1 on the Free plan: a model-neutral agent on Bedrock, testers-only sandboxes, app repositories in their own organisation
 
-- Status: Proposed (owner's answers in the session of 2026-12-21; accepted when the owner merges the pull request that adds this note)
+- Status: Accepted (owner merged PR #54, 2026-12-21)
 - Date: 2026-12-21
 - Deciders: owner
 - Amends:

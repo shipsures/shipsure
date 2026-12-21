@@ -1,38 +1,37 @@
 # Current milestone
 
-- Phase: **1 — Walking skeleton: planning.** Phase 0 **approved by the owner 2026-12-21** ([phase-0-report.md](docs/phases/phase-0-report.md)); root MFA was still off at approval and stays an open owner item.
-- Milestone: **Phase 1 planning**: threat model update, then `docs/phases/phase-1-plan.md` for the owner's approval. No Phase 1 code before that.
+- Phase: **1 — Walking skeleton** (plan: `docs/phases/phase-1-plan.md`, approved 2026-12-21; decision 0033). Phase 0 approved 2026-12-21.
+- Milestone: **M1.0 — Carry-overs and checks**:
+  - the alert-rule proofs (0032);
+  - whether AgentCore and the Bedrock models are covered by the Free plan credits;
+  - AgentCore `VPC` mode in a throwaway VPC.
 - Last updated: 2026-12-21
 
 ## Where things stand
 
-- **Phase 0: M0.1–M0.10 done; approved 2026-12-21.** M0.6: S2 and S3 run (`docs/phases/phase-0-spikes.md`); S1 deferred until the owner sets a token budget (decision 0032).
-- **Gate (report "Gate statements"):**
-  - PRs blocked on failure, merge → staging without a manual step, automatic rollback, no long-lived keys, spike findings, decisions: **proven**.
-  - Security checks: everything passes **except root MFA**.
-- **Account:** one Free plan account, `eu-north-1` only (decisions 0029, 0030).
-  - `mise run verify-aws`: 16 pass; 1 fail (root MFA); 1 wait (the root-MFA Config rule).
-  - `mise run verify-deploy-roles`: 64 of 64.
-- **Pipeline:** every merge that changes what runs deploys staging (coalesced). The run:
-  - builds, scans and signs images (the OpenTelemetry collector too);
-  - validates every IAM policy with Access Analyzer;
-  - migrates; smoke-tests; runs the queue round trip, Playwright sign-in and sign-out, the load-balancer check and the rollback drill;
-  - destroys.
-- **CI:** coverage enforced (Rust 85.5% overall, 93.8% critical; web 98.7%); a pull request's OIDC token is refused by the deploy and apply roles; gitleaks self-test; Checkov, Semgrep, OSV, cargo-deny, cargo-audit, zizmor, grype.
-- **Observability (decision 0031):** traces and metrics from `api`, `worker` and `web` through our own collector; 13 alarms per environment with runbooks, emailing `shipsure-ops-alerts`; dashboards. Alarm drill and restore drill both proven.
+- **Phase 0:** done and approved. Report: `docs/phases/phase-0-report.md`. Root MFA was still off at approval.
+- **Phase 1 plan** (M1.0–M1.10), decided in 0033:
+  - **the agent is model-neutral:** models on Amazon Bedrock in `eu-north-1`, paid by the AWS credits, with a USD 5 a month hard cap to start, chosen by the evaluation suite in M1.9;
+  - **sandboxes** run in the one account, for invited testers only;
+  - **app repositories** live in a separate GitHub organisation (`shipsures-apps`, which the owner creates at M1.5).
+- **Model access, tested 2026-12-21** (one call each):
+  - answer: Qwen3 Coder 480B/30B, Devstral 2, DeepSeek V3.2, GLM-5, Kimi K2.5, MiniMax M2.5, gpt-oss-120b, Nova Pro, Nova 2 Lite;
+  - refused: Claude, GPT-5.5, Grok 4.7, GLM-5.4.
+- **Threat model v1:** TM-047 to TM-054 and boundary B13 added.
+- `mise run verify-aws`: everything passes except root MFA. `verify-deploy-roles`: 64 of 64.
 
 ## Next
 
-1. **Owner:** turn on root MFA (sign in as root → Security credentials → Assign MFA device). Then `mise run verify-aws` shows no FAIL, and the Config rule turns compliant within a day.
-2. **Phase 1.** Before code:
-   - update the threat model;
-   - write `docs/phases/phase-1-plan.md`, which the owner approves;
-   - first items: S1 once Q10 is answered, the alert-rule proofs (decision 0032), AgentCore in `VPC` mode for sandboxes (spike S2).
+1. **M1.0:**
+   - Billing: did spike S2 (AgentCore) and the model test calls come out of the credits? AWS lists AgentCore as "Paid plan exclusive"; if it is not usable, the fallback is Fargate sandboxes (decision note).
+   - The agent proves the security-group and KMS alert rules alone; then a guided run with the owner for the rest.
+   - AgentCore `VPC` mode: image pull, forced egress through a proxy, cost.
+2. **M1.1** (data model under row-level security) and **M1.3** (templates) can start in parallel after M1.0.
 
 ## Owner items
 
-- [ ] Root MFA.
-- [ ] Token budget for S1 and the eval suite (Q10).
+- [ ] Root MFA (still off at Phase 0 approval).
+- [ ] Create the `shipsures-apps` GitHub organisation and the platform GitHub App (runbook at M1.5).
 - [ ] Trademark check and buying `shipsure.se`.
 - [ ] Record the Free plan sign-up date (2026-12-19) and credit balance in `private/aws-accounts.md`. Upgrade-or-close checkpoint around **2027-05-19** (decision 0029).
 - [ ] Build machine disk: nearly full at times. `colima delete -f && colima start` frees Docker's disk.
