@@ -1,6 +1,6 @@
 # 0038. Template and SDK layout, and the template auth module (M1.3)
 
-- Status: Proposed (accepted when the owner merges the pull request that adds this note)
+- Status: Accepted (PR #61, merged by the owner 2026-12-21)
 - Date: 2026-12-21
 - Deciders: owner
 - Amends: `docs/phases/phase-1-plan.md` M1.3

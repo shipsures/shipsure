@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cognito;
+pub mod secrets;
 pub mod sqs;
 
 pub use cognito::CognitoDirectory;

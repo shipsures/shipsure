@@ -79,6 +79,7 @@ async fn harness() -> Harness {
             oidc: oidc("https://auth.platform.test"),
             limiter: Arc::default(),
             directory,
+            github_webhook_secret: None,
         },
         issuer,
         admin,
@@ -1024,4 +1025,102 @@ async fn projects_are_created_from_the_recommendation_and_audited() {
         details["template_commit"],
         shipsure_api::projects::template_commit()
     );
+}
+
+/// GitHub webhooks (M1.5, TM-014): only a delivery signed with the secret
+/// is recorded, each delivery id once; without a secret everything is
+/// refused.
+#[actix_web::test]
+async fn github_webhooks_need_the_signature_and_count_each_delivery_once() {
+    let h = harness().await;
+    let secret = "s".repeat(40);
+    let mut state = h.state.clone();
+    state.github_webhook_secret = Some(Arc::new(secret.clone().into_bytes()));
+    let srv = atest::init_service(app(state)).await;
+    let body = br#"{"action":"created","installation":{"id":1}}"#;
+    let delivery = "6f1ed002-ab5d-42e0-868f-9e45e2bfbc3b";
+    let send = |signature: Option<String>, delivery: &str, event: &str, body: &[u8]| {
+        let mut req = atest::TestRequest::post()
+            .uri("/v1/webhooks/github")
+            .insert_header(("x-github-delivery", delivery.to_owned()))
+            .insert_header(("x-github-event", event.to_owned()))
+            .set_payload(body.to_vec());
+        if let Some(s) = signature {
+            req = req.insert_header(("x-hub-signature-256", s));
+        }
+        req.to_request()
+    };
+    let signed = |b: &[u8]| Some(shipsure_github::webhook::sign(secret.as_bytes(), b));
+
+    let res = atest::call_service(&srv, send(signed(body), delivery, "installation", body)).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let answer: Value = atest::read_body_json(res).await;
+    assert_eq!(answer["status"], "recorded");
+
+    let res = atest::call_service(&srv, send(signed(body), delivery, "installation", body)).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let answer: Value = atest::read_body_json(res).await;
+    assert_eq!(
+        answer["status"], "duplicate",
+        "a replay is not processed again"
+    );
+
+    for (signature, what) in [
+        (None, "unsigned"),
+        (Some("sha256=00".to_owned()), "malformed"),
+        (
+            Some(shipsure_github::webhook::sign(
+                b"another secret of forty characters!!!!!",
+                body,
+            )),
+            "another secret",
+        ),
+        (
+            signed(br#"{"action":"deleted"}"#),
+            "signature of another body",
+        ),
+    ] {
+        let res = atest::call_service(
+            &srv,
+            send(
+                signature,
+                "11111111-ab5d-42e0-868f-9e45e2bfbc3b",
+                "installation",
+                body,
+            ),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "{what}");
+    }
+    for (delivery, event) in [
+        ("not-a-uuid", "installation"),
+        ("22222222-ab5d-42e0-868f-9e45e2bfbc3b", "Bad-Event"),
+    ] {
+        let res = atest::call_service(&srv, send(signed(body), delivery, event, body)).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{delivery} {event}");
+    }
+    assert_eq!(h.count("SELECT count(*) FROM github_deliveries").await, 1);
+    let stored: (String, Option<String>) =
+        shipsure_db::sqlx::query_as("SELECT event, action FROM github_deliveries")
+            .fetch_one(&h.admin)
+            .await
+            .expect("row");
+    assert_eq!(
+        stored,
+        ("installation".to_owned(), Some("created".to_owned()))
+    );
+
+    // Without a configured secret every delivery is refused.
+    let unconfigured = atest::init_service(app(h.state.clone())).await;
+    let res = atest::call_service(
+        &unconfigured,
+        send(
+            signed(body),
+            "33333333-ab5d-42e0-868f-9e45e2bfbc3b",
+            "installation",
+            body,
+        ),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
 }

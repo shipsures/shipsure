@@ -52,5 +52,7 @@ module "runtime" {
     user_pool_id     = data.terraform_remote_state.base.outputs.user_pool_id
     user_pool_issuer = data.terraform_remote_state.base.outputs.user_pool_issuer
     cognito_domain   = data.terraform_remote_state.base.outputs.cognito_domain
+    # Absent until the base layer with M1.5 has been applied.
+    github_secret_arns = try(data.terraform_remote_state.base.outputs.github_secret_arns, {})
   }
 }

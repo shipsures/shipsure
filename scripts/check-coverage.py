@@ -29,6 +29,8 @@ CRITICAL_PATHS = (
     "apps/api/src/workspaces.rs",
     "apps/api/src/ratelimit.rs",
     "apps/api/src/admin.rs",
+    "apps/api/src/webhooks.rs",
+    "crates/github/src/webhook.rs",
     "crates/db/src/workspaces.rs",
     "crates/gate/",
 )

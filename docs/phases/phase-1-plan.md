@@ -171,6 +171,8 @@ Acceptance
 
 ### M1.5 Platform GitHub App: a repository per project
 
+> **Amended 2026-12-21** ([0040](../decisions/0040-app-repositories-on-github.md)): the organisation is on the free plan with public repositories for now, and the App's webhook stays inactive until the platform has a fixed address. The deploy runs the real-organisation checks.
+
 Deliverables (plan section 9, 0033)
 - **Owner setup:** a runbook to create the `shipsures-apps` organisation and the platform GitHub App with the plan's permissions. The key goes into Secrets Manager.
 - **Repositories:** the worker creates a private repository from the chosen templates when a project is created, with an organisation ruleset:

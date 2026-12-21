@@ -317,3 +317,21 @@ resource "aws_ecr_repository_policy" "pull" {
   repository = each.value.name
   policy     = data.aws_iam_policy_document.pull[0].json
 }
+
+# --- GitHub App (M1.5, decision 0040) ----------------------------------------
+
+# Values are stored by the owner (docs/runbooks/github-app.md), never by
+# code; they outlive each temporary runtime.
+#   github-app: {"app_id", "installation_id", "private_key"}. Read at run
+#     time by the worker's task role only.
+#   github-webhook: the App's webhook secret. Read at run time by the API's
+#     task role only.
+resource "aws_secretsmanager_secret" "github" {
+  #checkov:skip=CKV2_AWS_57:A GitHub App key cannot be rotated by Secrets Manager; the owner rotates it in GitHub (runbook)
+  for_each = toset(["github-app", "github-webhook"])
+
+  name                    = "${local.prefix}-${each.key}"
+  description             = "GitHub App ${each.key == "github-app" ? "credentials (worker only)" : "webhook secret (API only)"}"
+  kms_key_id              = aws_kms_key.this.arn
+  recovery_window_in_days = 7
+}

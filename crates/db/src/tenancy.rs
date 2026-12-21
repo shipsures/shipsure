@@ -258,6 +258,9 @@ pub async fn membership_role(
         .transpose()
 }
 
+/// The outbox topic that asks the worker to create a project's repository.
+pub const REPOSITORY_TOPIC: &str = "project.repository";
+
 /// What a new project is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewProject {
@@ -329,6 +332,22 @@ pub async fn create_project_with(
         },
     )
     .await?;
+    // The worker creates the project's repository from the templates
+    // (M1.5); queued in the same transaction, so a project never exists
+    // without its job.
+    crate::outbox::enqueue(
+        &mut tx,
+        REPOSITORY_TOPIC,
+        &serde_json::json!({
+            "workspace_id": workspace.as_str(),
+            "project_id": id.as_str(),
+            "name": project.name,
+            "slug": project.slug,
+            "web_kind": project.web_kind,
+            "template_commit": extra.get("template_commit").and_then(Value::as_str).unwrap_or("unknown"),
+        }),
+    )
+    .await?;
     tx.commit().await.map_err(DbError::Database)?;
     Ok(id)
 }
@@ -395,4 +414,64 @@ pub async fn record_platform_audit(
     .await
     .map_err(DbError::Database)?;
     Ok(id)
+}
+
+/// Record a project's repository and whether it is ready, in the project's
+/// workspace (the worker, M1.5).
+///
+/// # Errors
+/// [`DbError::Database`] if the update fails or the project is not in
+/// `workspace`.
+pub async fn set_repository(
+    pool: &PgPool,
+    workspace: &WorkspaceId,
+    project: &ProjectId,
+    repository: Option<&str>,
+    status: &str,
+) -> Result<(), DbError> {
+    let scope = Scope {
+        user: None,
+        workspace: Some(workspace.clone()),
+    };
+    let mut tx = begin(pool, &scope).await?;
+    let updated = sqlx::query!(
+        "UPDATE projects SET repository = coalesce($2, repository), repository_status = $3 WHERE id = $1",
+        project.as_str(),
+        repository,
+        status
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(DbError::Database)?
+    .rows_affected();
+    if updated != 1 {
+        return Err(DbError::InvalidConfig);
+    }
+    tx.commit().await.map_err(DbError::Database)?;
+    Ok(())
+}
+
+/// Record a verified webhook delivery. `false` if it was seen before (a
+/// replay), in which case it must not be processed again.
+///
+/// # Errors
+/// [`DbError::Database`] if the insert fails.
+pub async fn record_github_delivery(
+    pool: &PgPool,
+    delivery: uuid::Uuid,
+    event: &str,
+    action: Option<&str>,
+) -> Result<bool, DbError> {
+    let inserted = sqlx::query!(
+        "INSERT INTO github_deliveries (delivery_id, event, action) VALUES ($1, $2, $3)
+         ON CONFLICT (delivery_id) DO NOTHING",
+        delivery,
+        event,
+        action
+    )
+    .execute(pool)
+    .await
+    .map_err(DbError::Database)?
+    .rows_affected();
+    Ok(inserted == 1)
 }

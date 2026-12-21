@@ -43,6 +43,26 @@ fn var_or<T: std::str::FromStr>(name: &'static str, default: T) -> Result<T, Sta
     }
 }
 
+/// The GitHub App's webhook secret, read from Secrets Manager with the API's
+/// task role (`GITHUB_WEBHOOK_SECRET_ID`); never logged. Until the owner
+/// stores one (at least 32 characters), every delivery is refused.
+async fn webhook_secret() -> Option<Arc<Vec<u8>>> {
+    let id = env::var("GITHUB_WEBHOOK_SECRET_ID")
+        .ok()
+        .filter(|s| !s.is_empty())?;
+    match shipsure_providers_aws::secrets::read_secret(&id).await {
+        Ok(secret) if secret.len() >= 32 => Some(Arc::new(secret.into_bytes())),
+        Ok(_) => {
+            tracing::warn!("GitHub webhook secret too short; deliveries refused");
+            None
+        }
+        Err(error) => {
+            tracing::warn!(%error, "GitHub webhook secret not available; deliveries refused");
+            None
+        }
+    }
+}
+
 #[actix_web::main]
 async fn main() -> Result<(), StartupError> {
     // `shipsure-api healthcheck`: the container health check (no shell in the image).
@@ -83,6 +103,7 @@ async fn main() -> Result<(), StartupError> {
         oidc,
         limiter: Arc::default(),
         directory: Arc::new(shipsure_providers_aws::CognitoDirectory::from_env(pool_id).await),
+        github_webhook_secret: webhook_secret().await,
     };
 
     tracing::info!(%bind, "starting");

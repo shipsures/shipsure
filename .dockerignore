@@ -6,7 +6,13 @@
 !apps/api/
 !apps/worker/
 !crates/
-!templates/stack-rubric.yaml
+!templates/
+**/node_modules
+**/target
+**/.next
+**/dist
+**/.platform-local
+**/.DS_Store
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml

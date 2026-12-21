@@ -27,7 +27,7 @@ use shipsure_domain::{
 
 use crate::{
     AppState, admin, auth::Caller, health, me, openapi, problem::ApiError, projects,
-    ratelimit::Limit, signin, workspaces,
+    ratelimit::Limit, signin, webhooks, workspaces,
 };
 
 /// What the gate found for a route that names a workspace: the caller's
@@ -113,6 +113,14 @@ fn platform_routes() -> Vec<RouteSpec> {
             permission: Permission::Public,
             limit: Limit::public(600),
             register: |r| r.to(signin::logout),
+        },
+        RouteSpec {
+            // Public: GitHub proves itself with the delivery's signature.
+            method: Method::POST,
+            path: "/v1/webhooks/github",
+            permission: Permission::Public,
+            limit: Limit::public(600),
+            register: |r| r.to(webhooks::github),
         },
         RouteSpec {
             method: Method::GET,

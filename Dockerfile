@@ -54,6 +54,8 @@ ENTRYPOINT ["/usr/local/bin/shipsure-api"]
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS worker
 COPY --from=build /out/shipsure-worker /usr/local/bin/shipsure-worker
+# The app templates new project repositories start from (M1.5).
+COPY templates /usr/share/shipsure/templates
 COPY --from=build /out/rds-ca.pem /etc/ssl/rds/eu-north-1-bundle.pem
 ENV DB_ROOT_CERT=/etc/ssl/rds/eu-north-1-bundle.pem
 USER 65532:65532

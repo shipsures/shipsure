@@ -1,6 +1,6 @@
 # 0039. Stack recommendation at project creation (M1.4)
 
-- Status: Proposed (accepted when the owner merges the pull request that adds this note)
+- Status: Accepted (PR #61, merged by the owner 2026-12-21)
 - Date: 2026-12-21
 - Deciders: owner
 - Builds on: 0005 (the menu and the rubric), 0038 (the templates)

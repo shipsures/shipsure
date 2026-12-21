@@ -74,8 +74,9 @@ Each option and why it was not chosen.
 | [0035](0035-control-plane-ids-and-tables.md) | Control-plane id format, new id prefixes (`msg_`, `inv_`, `use_`), `invitations` and `builder_sessions` tables | Accepted (PR #57) |
 | [0036](0036-workspace-access-api.md) | Workspace access: route roles, invitations bound to an address, a cap of three workspaces, per-route rate limits, idempotent create | Accepted (PR #58) |
 | [0037](0037-platform-admins-and-tester-invitations.md) | Platform admins with an authenticator app invite testers; platform audit log | Accepted (PR #59) |
-| [0038](0038-templates-and-sdk-layout.md) | Templates and the SDK as their own workspaces; template auth module design; frontend templates | Proposed |
-| [0039](0039-stack-recommendation.md) | Stack recommendation at project creation: rubric v1, cost difference, template commit in the audit log | Proposed |
+| [0038](0038-templates-and-sdk-layout.md) | Templates and the SDK as their own workspaces; template auth module design; frontend templates | Accepted (PR #61) |
+| [0039](0039-stack-recommendation.md) | Stack recommendation at project creation: rubric v1, cost difference, template commit in the audit log | Accepted (PR #61) |
+| [0040](0040-app-repositories-on-github.md) | App repositories in a free GitHub organisation, public for now; the platform GitHub App, rulesets, scoped tokens, signed webhooks | Proposed |
 
 ## Open owner decisions
 
