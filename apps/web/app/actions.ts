@@ -1,0 +1,160 @@
+"use server";
+// Server actions for workspaces, members, invitations and the admin page.
+// Every action is a public endpoint: it authorises nothing itself but
+// passes the browser's session cookie and Origin header to the API, which
+// checks the session, the origin (CSRF) and the caller's role on every call
+// (AGENTS.md §6 Web). Next.js also refuses actions from another origin.
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+
+import { CreatedInvitation, type RoleName, TesterInvited, Workspace, callApi } from "@/lib/api";
+import { type MessageKey, t } from "@/lib/i18n";
+import { requestContext } from "@/lib/request";
+
+export type FormState = { ok: boolean; message: string; link?: string } | null;
+
+const ROLES: readonly RoleName[] = ["owner", "editor", "viewer"];
+const ID = /^[a-z]{2,3}_[0-9a-z]{26}$/;
+
+function field(form: FormData, name: string): string {
+  const value = form.get(name);
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function role(form: FormData): RoleName | null {
+  const value = field(form, "role");
+  return (ROLES as readonly string[]).includes(value) ? (value as RoleName) : null;
+}
+
+/** The message for a refusal the user can do something about. */
+function refusal(status: number, byStatus: Partial<Record<number, MessageKey>>): MessageKey {
+  if (status === 429) return "tooMany";
+  return byStatus[status] ?? "notAllowed";
+}
+
+export async function createWorkspace(_: FormState, form: FormData): Promise<FormState> {
+  const ctx = await requestContext();
+  const name = field(form, "name");
+  const key = field(form, "key");
+  const result = await callApi(ctx.apiBase, "/v1/workspaces", {
+    sessionId: ctx.sessionId,
+    method: "POST",
+    body: { name },
+    origin: ctx.origin,
+    idempotencyKey: key.length > 0 && key.length <= 128 ? key : undefined,
+    schema: Workspace,
+  });
+  if (result.kind === "ok") redirect(`/workspaces/${result.data.id}`);
+  if (result.kind === "signed-out") return { ok: false, message: t(ctx.locale, "signedOut") };
+  if (result.kind === "unavailable") return { ok: false, message: t(ctx.locale, "unavailable") };
+  return {
+    ok: false,
+    message: t(
+      ctx.locale,
+      refusal(result.status, { 400: "invalidName", 403: "noAccess", 409: "workspaceLimit" }),
+    ),
+  };
+}
+
+export async function invite(_: FormState, form: FormData): Promise<FormState> {
+  const ctx = await requestContext();
+  const workspace = field(form, "workspace");
+  const email = field(form, "email");
+  const chosen = role(form);
+  if (!ID.test(workspace) || !chosen) return { ok: false, message: t(ctx.locale, "notAllowed") };
+  const result = await callApi(ctx.apiBase, `/v1/workspaces/${workspace}/invitations`, {
+    sessionId: ctx.sessionId,
+    method: "POST",
+    body: { email, role: chosen },
+    origin: ctx.origin,
+    schema: CreatedInvitation,
+  });
+  if (result.kind === "ok") {
+    // The token travels in the fragment, which browsers never send to a
+    // server, so it stays out of every access log.
+    return {
+      ok: true,
+      message: t(ctx.locale, "inviteLink", { email }),
+      link: `${ctx.origin ?? ""}/invite#${result.data.token}`,
+    };
+  }
+  if (result.kind === "signed-out") return { ok: false, message: t(ctx.locale, "signedOut") };
+  if (result.kind === "unavailable") return { ok: false, message: t(ctx.locale, "unavailable") };
+  return { ok: false, message: t(ctx.locale, refusal(result.status, { 400: "invalidEmail" })) };
+}
+
+export async function changeMember(_: FormState, form: FormData): Promise<FormState> {
+  const ctx = await requestContext();
+  const workspace = field(form, "workspace");
+  const member = field(form, "member");
+  const remove = field(form, "intent") === "remove";
+  const chosen = role(form);
+  if (!ID.test(workspace) || !ID.test(member) || (!remove && !chosen)) {
+    return { ok: false, message: t(ctx.locale, "notAllowed") };
+  }
+  const result = await callApi(ctx.apiBase, `/v1/workspaces/${workspace}/members/${member}`, {
+    sessionId: ctx.sessionId,
+    method: remove ? "DELETE" : "PUT",
+    body: remove ? undefined : { role: chosen },
+    origin: ctx.origin,
+  });
+  if (result.kind === "ok") {
+    revalidatePath(`/workspaces/${workspace}`);
+    return { ok: true, message: t(ctx.locale, "saved") };
+  }
+  if (result.kind === "signed-out") return { ok: false, message: t(ctx.locale, "signedOut") };
+  if (result.kind === "unavailable") return { ok: false, message: t(ctx.locale, "unavailable") };
+  return { ok: false, message: t(ctx.locale, refusal(result.status, { 409: "lastOwner" })) };
+}
+
+export type AcceptResult =
+  | { kind: "joined"; workspace: string }
+  | { kind: "signed-out" }
+  | { kind: "failed"; message: string };
+
+export async function acceptInvitation(token: string): Promise<AcceptResult> {
+  const ctx = await requestContext();
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(token)) {
+    return { kind: "failed", message: t(ctx.locale, "invitationInvalid") };
+  }
+  const result = await callApi(ctx.apiBase, "/v1/invitations/accept", {
+    sessionId: ctx.sessionId,
+    method: "POST",
+    body: { token },
+    origin: ctx.origin,
+    schema: Workspace,
+  });
+  if (result.kind === "ok") return { kind: "joined", workspace: result.data.id };
+  if (result.kind === "signed-out") return { kind: "signed-out" };
+  if (result.kind === "unavailable")
+    return { kind: "failed", message: t(ctx.locale, "unavailable") };
+  return {
+    kind: "failed",
+    message: t(
+      ctx.locale,
+      refusal(result.status, { 403: "invitationWrongAccount", 404: "invitationInvalid" }),
+    ),
+  };
+}
+
+export async function inviteTester(_: FormState, form: FormData): Promise<FormState> {
+  const ctx = await requestContext();
+  const email = field(form, "email");
+  const result = await callApi(ctx.apiBase, "/v1/admin/testers", {
+    sessionId: ctx.sessionId,
+    method: "POST",
+    body: { email },
+    origin: ctx.origin,
+    schema: TesterInvited,
+  });
+  if (result.kind === "ok") {
+    const key = result.data.status === "invited" ? "testerInvited" : "testerExists";
+    return { ok: true, message: t(ctx.locale, key, { email }) };
+  }
+  if (result.kind === "signed-out") return { ok: false, message: t(ctx.locale, "signedOut") };
+  if (result.kind === "unavailable") return { ok: false, message: t(ctx.locale, "unavailable") };
+  return {
+    ok: false,
+    message: t(ctx.locale, refusal(result.status, { 400: "invalidEmail", 403: "adminRefused" })),
+  };
+}

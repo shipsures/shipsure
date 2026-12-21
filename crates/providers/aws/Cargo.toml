@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 aws-config = { workspace = true }
 aws-sdk-sqs = { workspace = true }
+aws-sdk-cognitoidentityprovider = { workspace = true }
 shipsure-providers = { workspace = true }
 
 [dev-dependencies]

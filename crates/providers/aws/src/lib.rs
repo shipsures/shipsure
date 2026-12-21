@@ -2,6 +2,8 @@
 //! only crate allowed to depend on an AWS SDK (decision 0007).
 #![forbid(unsafe_code)]
 
+pub mod cognito;
 pub mod sqs;
 
+pub use cognito::CognitoDirectory;
 pub use sqs::SqsQueue;

@@ -225,6 +225,38 @@ resource "aws_cognito_user_pool" "this" {
   }
 }
 
+# Platform admins (decision 0037). The API lets a member of this group use
+# the admin routes only with an authenticator app set up. Members are added
+# by the owner (docs/runbooks/platform-admins.md), never by code.
+resource "aws_cognito_user_group" "admins" {
+  name         = "admins"
+  user_pool_id = aws_cognito_user_pool.this.id
+  description  = "Platform admins; admin routes also need an authenticator app"
+}
+
+# Used only by scripts/admin-mfa.sh, run by the owner with their own AWS
+# sign-in, to set up an authenticator app for a platform admin (managed
+# login offers no setup while MFA is optional). No OAuth, no hosted pages,
+# five-minute tokens. The API accepts only the web client's tokens, so a
+# token from this client cannot call it.
+resource "aws_cognito_user_pool_client" "admin_setup" {
+  name                          = "${local.prefix}-admin-setup"
+  user_pool_id                  = aws_cognito_user_pool.this.id
+  generate_secret               = false
+  explicit_auth_flows           = ["ALLOW_ADMIN_USER_PASSWORD_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"]
+  prevent_user_existence_errors = "ENABLED"
+  enable_token_revocation       = true
+  access_token_validity         = 5
+  id_token_validity             = 5
+  refresh_token_validity        = 60
+
+  token_validity_units {
+    access_token  = "minutes"
+    id_token      = "minutes"
+    refresh_token = "minutes"
+  }
+}
+
 resource "aws_cognito_user_pool_domain" "this" {
   domain                = var.cognito_domain_prefix
   user_pool_id          = aws_cognito_user_pool.this.id

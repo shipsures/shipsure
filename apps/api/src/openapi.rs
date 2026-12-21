@@ -8,7 +8,7 @@ use utoipa::{
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
 };
 
-use crate::{health, me, problem, signin, workspaces};
+use crate::{admin, health, me, problem, signin, workspaces};
 
 /// Declares the bearer access-token scheme used by authenticated routes.
 struct BearerAuth;
@@ -34,17 +34,20 @@ impl Modify for BearerAuth {
     info(title = "Shipsure API", description = "Control-plane API. Routes under /v1."),
     paths(health::healthz, health::readyz, signin::login, signin::callback, signin::logout, me::me,
         workspaces::list, workspaces::create, workspaces::get, workspaces::members,
-        workspaces::invite, workspaces::set_role, workspaces::remove, workspaces::accept),
+        workspaces::invite, workspaces::set_role, workspaces::remove, workspaces::accept,
+        admin::invite_tester),
     components(schemas(health::Status, me::Me, problem::Problem,
         workspaces::Workspace, workspaces::WorkspacePage, workspaces::NewWorkspace,
         workspaces::Member, workspaces::MemberPage, workspaces::NewInvitation,
-        workspaces::CreatedInvitation, workspaces::RoleChange, workspaces::Acceptance)),
+        workspaces::CreatedInvitation, workspaces::RoleChange, workspaces::Acceptance,
+        admin::NewTester, admin::TesterInvited)),
     modifiers(&BearerAuth),
     tags(
         (name = "health", description = "Liveness and readiness"),
         (name = "sign-in", description = "Browser sign-in with a session cookie"),
         (name = "identity", description = "The authenticated caller"),
         (name = "workspaces", description = "Workspaces, members and invitations"),
+        (name = "admin", description = "Platform administration (admins with a second factor)"),
     ),
 )]
 pub struct ApiDoc;

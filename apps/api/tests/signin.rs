@@ -127,6 +127,9 @@ mod support {
         Harness {
             state: AppState {
                 limiter: std::sync::Arc::default(),
+                directory: std::sync::Arc::new(
+                    shipsure_providers::directory::memory::MemoryDirectory::default(),
+                ),
                 auth: Arc::new(TokenValidator::with_keys(ISSUER, CLIENT, &jwks)),
                 db: pool,
                 oidc: oidc(&format!("http://127.0.0.1:{port}")),

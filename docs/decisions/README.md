@@ -72,7 +72,8 @@ Each option and why it was not chosen.
 | [0033](0033-phase-1-free-build.md) | Phase 1 on the Free plan: a model-neutral agent on Bedrock, testers-only sandboxes, app repositories in their own organisation | Accepted (PR #54) |
 | [0034](0034-sandboxes-on-fargate.md) | Build sandboxes run as Fargate tasks while the account is on the Free plan | Accepted (PR #56) |
 | [0035](0035-control-plane-ids-and-tables.md) | Control-plane id format, new id prefixes (`msg_`, `inv_`, `use_`), `invitations` and `builder_sessions` tables | Accepted (PR #57) |
-| [0036](0036-workspace-access-api.md) | Workspace access: route roles, invitations bound to an address, a cap of three workspaces, per-route rate limits, idempotent create | Proposed |
+| [0036](0036-workspace-access-api.md) | Workspace access: route roles, invitations bound to an address, a cap of three workspaces, per-route rate limits, idempotent create | Accepted (PR #58) |
+| [0037](0037-platform-admins-and-tester-invitations.md) | Platform admins with an authenticator app invite testers; platform audit log | Proposed |
 
 ## Open owner decisions
 

@@ -63,10 +63,11 @@ async fn main() -> Result<(), StartupError> {
         require_tls: var_or("DB_REQUIRE_TLS", true)?,
     })?;
     let bind: String = var_or("BIND_ADDR", "0.0.0.0:8080".to_owned())?;
-    let auth = Arc::new(TokenValidator::remote(
-        &var("COGNITO_ISSUER")?,
-        &var("COGNITO_CLIENT_ID")?,
-    )?);
+    let issuer = var("COGNITO_ISSUER")?;
+    let pool_id = shipsure_api::auth::user_pool_id(&issuer)
+        .ok_or(StartupError::Invalid("COGNITO_ISSUER"))?
+        .to_owned();
+    let auth = Arc::new(TokenValidator::remote(&issuer, &var("COGNITO_CLIENT_ID")?)?);
     let oidc = Arc::new(OidcClient::new(OidcConfig {
         domain: var("COGNITO_DOMAIN")?
             .parse()
@@ -81,6 +82,7 @@ async fn main() -> Result<(), StartupError> {
         auth,
         oidc,
         limiter: Arc::default(),
+        directory: Arc::new(shipsure_providers_aws::CognitoDirectory::from_env(pool_id).await),
     };
 
     tracing::info!(%bind, "starting");

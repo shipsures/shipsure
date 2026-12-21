@@ -28,6 +28,7 @@ CRITICAL_PATHS = (
     "crates/domain/src/role.rs",
     "apps/api/src/workspaces.rs",
     "apps/api/src/ratelimit.rs",
+    "apps/api/src/admin.rs",
     "crates/db/src/workspaces.rs",
     "crates/gate/",
 )

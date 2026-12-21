@@ -1,4 +1,5 @@
-//! Workspaces, members and invitations over HTTP (M1.2), against real
+//! Workspaces, members, invitations and the admin tester invitation over
+//! HTTP (M1.2), against real
 //! PostgreSQL with the API connected as the application role, so row-level
 //! security applies exactly as in staging.
 //!
@@ -18,6 +19,7 @@ use serde_json::{Value, json};
 use shipsure_api::{AppState, app, auth::TokenValidator, routes};
 use shipsure_db::{PgPool, PoolConfig, lazy_pool, migrate, testing::TestDatabase};
 use shipsure_domain::{Permission, Role, ids::UserId};
+use shipsure_providers::{AdminStatus, directory::memory::MemoryDirectory};
 
 #[cfg(test)]
 mod common;
@@ -31,6 +33,7 @@ fn email(local: &str) -> String {
 #[cfg(test)]
 struct Harness {
     state: AppState,
+    directory: Arc<MemoryDirectory>,
     issuer: Issuer,
     admin: PgPool,
     _db: TestDatabase,
@@ -67,12 +70,15 @@ async fn harness() -> Harness {
     .expect("app pool");
     let issuer = Issuer::new();
     let jwks = issuer.jwks(KID);
+    let directory = Arc::new(MemoryDirectory::default());
     Harness {
+        directory: directory.clone(),
         state: AppState {
             auth: Arc::new(TokenValidator::with_keys(ISSUER, CLIENT, &jwks)),
             db: app_pool,
             oidc: oidc("https://auth.platform.test"),
             limiter: Arc::default(),
+            directory,
         },
         issuer,
         admin,
@@ -785,4 +791,123 @@ async fn routes_are_rate_limited_per_caller() {
     );
     let (status, _) = call!(&srv, GET, "/v1/workspaces", alice).await;
     assert_eq!(status, StatusCode::OK, "another route is not affected");
+}
+
+#[test]
+fn admin_routes_and_the_admin_permission_go_together() {
+    let table = routes::table();
+    assert!(table.iter().any(|r| r.permission == Permission::Admin));
+    for spec in table {
+        assert_eq!(
+            spec.path.starts_with("/v1/admin/"),
+            spec.permission == Permission::Admin,
+            "{} {}",
+            spec.method,
+            spec.path
+        );
+    }
+}
+
+/// Only a platform admin with a second factor can invite testers, and each
+/// invitation is in the platform audit log (TM-047).
+#[actix_web::test]
+async fn only_an_admin_with_a_second_factor_invites_testers() {
+    let h = harness().await;
+    let srv = atest::init_service(app(h.state.clone())).await;
+    let body = || Some(json!({ "email": email("tester") }));
+    let invite = |token: Option<String>, body: Option<Value>| {
+        let srv = &srv;
+        async move {
+            call(
+                srv,
+                Method::POST,
+                "/v1/admin/testers",
+                token.as_deref(),
+                body,
+            )
+            .await
+        }
+    };
+    for (subject, status) in [
+        (
+            "admin-no-mfa",
+            AdminStatus {
+                admin: true,
+                mfa: false,
+            },
+        ),
+        (
+            "member-with-mfa",
+            AdminStatus {
+                admin: false,
+                mfa: true,
+            },
+        ),
+        ("nobody", AdminStatus::default()),
+    ] {
+        h.directory.set_status(subject, status);
+        let (code, _) = invite(Some(h.token_for(subject)), body()).await;
+        assert_eq!(code, StatusCode::FORBIDDEN, "{subject}");
+    }
+    let (code, _) = invite(None, body()).await;
+    assert_eq!(code, StatusCode::UNAUTHORIZED);
+    assert!(h.directory.accounts().is_empty(), "nothing was created");
+
+    h.directory.set_status(
+        "root-admin",
+        AdminStatus {
+            admin: true,
+            mfa: true,
+        },
+    );
+    let admin = Some(h.token_for("root-admin"));
+    let (code, answer) = invite(admin.clone(), body()).await;
+    assert_eq!(
+        (code, answer),
+        (StatusCode::CREATED, json!({ "status": "invited" }))
+    );
+    let (code, answer) = invite(admin.clone(), body()).await;
+    assert_eq!(
+        (code, answer),
+        (StatusCode::OK, json!({ "status": "already_exists" }))
+    );
+    assert_eq!(h.directory.accounts(), [email("tester")]);
+    let audit: Vec<(String, String, String)> = shipsure_db::sqlx::query_as(
+        "SELECT actor, action, subject FROM platform_audit_events ORDER BY id",
+    )
+    .fetch_all(&h.admin)
+    .await
+    .expect("audit");
+    assert_eq!(
+        audit,
+        [
+            (
+                "root-admin".to_owned(),
+                "tester.invited".to_owned(),
+                "sub-1".to_owned()
+            ),
+            (
+                "root-admin".to_owned(),
+                "tester.already_exists".to_owned(),
+                "sub-1".to_owned()
+            ),
+        ]
+    );
+    // The application cannot read the platform audit log.
+    let read = shipsure_db::sqlx::query("SELECT * FROM platform_audit_events")
+        .execute(&h.state.db)
+        .await;
+    assert!(read.is_err(), "the app role read the platform audit log");
+
+    for bad in [
+        json!({ "email": "nope" }),
+        json!({ "email": email("x"), "role": "admin" }),
+    ] {
+        let (code, _) = invite(admin.clone(), Some(bad.clone())).await;
+        assert_eq!(code, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    // A directory outage refuses, whether checking the admin or inviting.
+    h.directory.set_failing(true);
+    let (code, _) = invite(admin, body()).await;
+    assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE);
 }

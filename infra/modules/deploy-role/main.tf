@@ -111,6 +111,23 @@ data "aws_iam_policy_document" "runtime_boundary" {
     resources = ["arn:${local.partition}:sqs:${local.region}:${local.account}:${local.prefix}-*"]
   }
 
+  # The API checks platform admins and creates tester accounts in this
+  # environment's user pool (decision 0037).
+  statement {
+    sid = "TesterAccountsInThisEnvironmentsPool"
+    actions = [
+      "cognito-idp:AdminCreateUser",
+      "cognito-idp:AdminGetUser",
+      "cognito-idp:AdminListGroupsForUser",
+    ]
+    resources = ["arn:${local.partition}:cognito-idp:${local.region}:${local.account}:userpool/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/environment"
+      values   = [local.env]
+    }
+  }
+
   statement {
     sid       = "UseThisEnvironmentsBucket"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"]
