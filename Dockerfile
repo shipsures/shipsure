@@ -187,7 +187,7 @@ RUN cd /opt/shipsure/templates/backend-rust-actix/backend \
     && cd /opt/shipsure/templates/frontend-nextjs && pnpm fetch --frozen-lockfile --reporter=silent \
     && rm -rf /opt/shipsure/target/debug/app /opt/shipsure/target/debug/deps/app-* \
     && rm -rf /opt/rust/cargo/registry/src
-COPY --chown=0:0 --chmod=0755 apps/sandbox/start.sh apps/sandbox/probe.sh /opt/shipsure/bin/
+COPY --chown=0:0 apps/sandbox/start.sh apps/sandbox/probe.sh /opt/shipsure/bin/
 WORKDIR /home/sandbox
 EXPOSE 3000 5173
 ENTRYPOINT ["/opt/shipsure/bin/start.sh"]
