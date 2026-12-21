@@ -1,6 +1,6 @@
 # 0034. Build sandboxes run as Fargate tasks while the account is on the Free plan
 
-- Status: Proposed (accepted when the owner merges the pull request that adds this note)
+- Status: Accepted (owner merged PR #56, 2026-12-21)
 - Date: 2026-12-21
 - Deciders: owner
 - Amends:

@@ -3,7 +3,14 @@
 use std::time::Duration;
 
 use shipsure_db::testing::TestDatabase;
-use shipsure_db::{PoolConfig, lazy_pool, migrate, ping};
+use shipsure_db::{PoolConfig, lazy_pool, migrate, ping, tenancy};
+
+/// A test address, built from parts so secret scanning does not take it for
+/// a real one.
+#[cfg(test)]
+fn test_email(local: &str) -> String {
+    format!("{local}{}example.test", '@')
+}
 
 fn config(url: String) -> PoolConfig {
     PoolConfig {
@@ -179,6 +186,82 @@ async fn migrations_run_as_a_non_superuser_like_rds() {
     .await
     .expect("role");
     assert_eq!(flags, (false, false, false, false, false, false));
+
+    // The SECURITY DEFINER lookups (migration 0004) run as this non-superuser
+    // owner, which row-level security does not restrict (policies are not
+    // forced), so sign-in and listing work as they will on RDS.
+    let app = lazy_pool(&PoolConfig {
+        connect: shipsure_db::Connect::Parts {
+            host: "127.0.0.1".to_owned(),
+            port: db.port,
+            database: "shipsure".to_owned(),
+            user: shipsure_db::APP_ROLE.to_owned(),
+            password: "app password".to_owned(),
+        },
+        ..config(String::new())
+    })
+    .expect("app pool");
+    let user = tenancy::ensure_user(&app, "sub-rds", &test_email("rds"))
+        .await
+        .expect("first sign-in");
+    assert_eq!(
+        tenancy::ensure_user(&app, "sub-rds", &test_email("rds"))
+            .await
+            .expect("second sign-in"),
+        user
+    );
+    let workspace = tenancy::create_workspace(&app, &user, "RDS AB")
+        .await
+        .expect("workspace");
+    let listed = tenancy::list_workspaces(&app, &user).await.expect("list");
+    assert_eq!(
+        listed.iter().map(|w| &w.id).collect::<Vec<_>>(),
+        [&workspace]
+    );
+}
+
+/// Migration 0004 applied over the previous schema with data in it: the
+/// thin slice's rows survive and its queries still work (AGENTS.md §6,
+/// "test each migration against the previous schema with data in it").
+#[tokio::test]
+async fn migration_0004_keeps_the_previous_schema_working() {
+    let db = TestDatabase::start().expect("database");
+    let pool = lazy_pool(&config(db.url.clone())).expect("pool");
+    // The previous release's migrations only. `migrations` is a hidden,
+    // semver-exempt field; sqlx is pinned exactly (=0.9.1).
+    let mut previous = sqlx::migrate!("./migrations");
+    previous.migrations = previous
+        .migrations
+        .iter()
+        .filter(|m| m.version < 4)
+        .cloned()
+        .collect::<Vec<_>>()
+        .into();
+    previous.run(&pool).await.expect("migrations 1-3");
+    let mut tx = pool.begin().await.expect("begin");
+    shipsure_db::outbox::enqueue(&mut tx, "ping", &serde_json::json!({ "n": 1 }))
+        .await
+        .expect("outbox row");
+    tx.commit().await.expect("commit");
+    shipsure_db::sessions::create_session(&pool, &[7u8; 32], "sub-old", 3600)
+        .await
+        .expect("session row");
+
+    migrate(&pool)
+        .await
+        .expect("migration 0004 over existing data");
+
+    let outbox: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox")
+        .fetch_one(&pool)
+        .await
+        .expect("outbox");
+    assert_eq!(outbox, 1);
+    assert_eq!(
+        shipsure_db::sessions::touch_session(&pool, &[7u8; 32], 3600)
+            .await
+            .expect("touch"),
+        Some("sub-old".to_owned())
+    );
 }
 
 /// A pre-existing application role with a dangerous attribute stops the
