@@ -1,6 +1,6 @@
 # Threat model
 
-- Version: **v0** (M0.3, 2026-12-18)
+- Version: **v1** (start of Phase 1, 2026-12-21; v0 was M0.3, 2026-12-18)
 - Method: STRIDE per trust boundary, starting from the threats table in `docs/plan/18-security-audit-and-operations.md`
 - Owner review: required (`CODEOWNERS`)
 
@@ -69,6 +69,7 @@ Out of scope until their phase is planned: Azure (Phase 6), customer-owned cloud
                      preview ◀──B10── preview proxy (authenticated)
    CI/CD: GitHub Actions ──B11 (OIDC)── AWS deploy roles
    Owner's machine: agent GitHub App key ──B12── GitHub
+   build sandbox ──B13── egress proxy (allow-list) ── package registries, GitHub, model proxy
 ```
 
 | Id | Boundary | Crossed by |
@@ -85,6 +86,7 @@ Out of scope until their phase is planned: Azure (Phase 6), customer-owned cloud
 | B10 | Browser → preview proxy → sandbox | Live preview traffic |
 | B11 | CI/CD → AWS | GitHub OIDC → IAM roles |
 | B12 | Owner's machine → GitHub | Agent App key in the macOS Keychain |
+| B13 | Build sandbox → egress proxy → internet | Package installs, `git` to the app's repository, model calls (added in v1) |
 
 ## STRIDE summary
 
@@ -114,5 +116,5 @@ The brief names a bypass of tenant isolation or of human sign-off as the worst p
 ## Open questions for later phases
 
 - Model provider data processing: retention, training and processing location (decision 0012; owner signs before the beta).
-- AgentCore Runtime isolation guarantees and egress controls in `eu-north-1`: confirmed in spike S2 (M0.6).
-- Whether the preview origin can share any cookie scope with the builder: designed in the Phase 1 plan; the control here (TM-011) requires it cannot.
+- AgentCore Runtime in `eu-north-1`: available, one instance per session (spike S2, 2026-12-20). Egress control needs `VPC` mode, and whether AgentCore can be used on the Free plan is checked in M1.0 (decision 0033).
+- The preview origin shares no cookie scope with the builder (TM-011, Phase 1 plan M1.6). Until the domain is bought, previews of different sessions share one origin; accepted for testers only (decision 0033).

@@ -4,6 +4,8 @@ Every app is one GitHub repository from its first commit, and GitHub’s branch 
 
 ### Where repositories live
 
+> **Amended 2026-12-21** ([0033](../decisions/0033-phase-1-free-build.md)): the platform's organisation for app repositories is a separate GitHub organisation (working name `shipsures-apps`), not the one that holds the platform repository. The platform GitHub App is installed only there.
+
 | Tier | Repository location | Customer needs a GitHub account |
 | --- | --- | --- |
 | Lower tiers | A private repository in an organisation the platform owns | No |
