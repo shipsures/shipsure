@@ -76,7 +76,12 @@ async fn main() -> Result<(), StartupError> {
         client_secret: env::var("COGNITO_CLIENT_SECRET").ok(),
         public_origin: var("PUBLIC_ORIGIN")?.trim_end_matches('/').to_owned(),
     })?);
-    let state = AppState { db, auth, oidc };
+    let state = AppState {
+        db,
+        auth,
+        oidc,
+        limiter: Arc::default(),
+    };
 
     tracing::info!(%bind, "starting");
     HttpServer::new(move || app(state.clone()))

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memberships SET role = $2 WHERE workspace_id = app_workspace_id() AND user_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f3129641b6c32006bc786effe76fb91de5654f05b8cac80d61665eb5c0436c32"
+}

@@ -105,6 +105,8 @@ Acceptance
 
 ### M1.2 Sign-in to a workspace (invite-only)
 
+> **Amended 2026-12-21** ([0036](../decisions/0036-workspace-access-api.md)): delivered in two pull requests: first the API, schema and tests; then the admin-only tester invitations, admin MFA, the web pages and the Playwright run. Done when both have merged.
+
 Deliverables
 - **Sign-up and invitations:**
   - Cognito self-sign-up off;

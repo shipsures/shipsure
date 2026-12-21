@@ -26,6 +26,7 @@ mod common;
 
 fn unreachable_db() -> Result<AppState, shipsure_db::DbError> {
     Ok(AppState {
+        limiter: std::sync::Arc::default(),
         auth: no_keys(),
         oidc: common::oidc("https://auth.platform.test"),
         db: lazy_pool(&PoolConfig {
@@ -72,6 +73,7 @@ async fn readyz_is_unavailable_without_a_database_and_leaks_nothing() {
 async fn readyz_is_ready_when_the_database_answers() {
     let pg = TestDatabase::start().expect("postgres");
     let state = AppState {
+        limiter: std::sync::Arc::default(),
         auth: no_keys(),
         oidc: common::oidc("https://auth.platform.test"),
         db: lazy_pool(&PoolConfig {

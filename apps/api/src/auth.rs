@@ -61,6 +61,20 @@ struct IdClaims {
     sub: String,
     token_use: String,
     nonce: String,
+    #[serde(default)]
+    email: Option<String>,
+    #[serde(default)]
+    email_verified: Option<bool>,
+}
+
+/// Who signed in, from a validated ID token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedIn {
+    /// Stable user id (`sub`).
+    pub subject: String,
+    /// The email address, only when the identity provider says it is
+    /// verified. Invitations are matched against it.
+    pub verified_email: Option<String>,
 }
 
 enum KeySource {
@@ -233,7 +247,7 @@ impl TokenValidator {
     ///
     /// # Errors
     /// An [`AuthError`] describing the first failed check.
-    pub async fn validate_id_token(&self, token: &str, nonce: &str) -> Result<Caller, AuthError> {
+    pub async fn validate_id_token(&self, token: &str, nonce: &str) -> Result<SignedIn, AuthError> {
         let key = self.key_for(token).await?;
         let mut validation = self.base_validation();
         validation.set_audience(&[&self.client_id]);
@@ -246,8 +260,13 @@ impl TokenValidator {
         if !constant_time_eq(data.claims.nonce.as_bytes(), nonce.as_bytes()) {
             return Err(AuthError::Invalid);
         }
-        Ok(Caller {
+        let verified_email = match (data.claims.email, data.claims.email_verified) {
+            (Some(email), Some(true)) => Some(email),
+            _ => None,
+        };
+        Ok(SignedIn {
             subject: data.claims.sub,
+            verified_email,
         })
     }
 }

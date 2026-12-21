@@ -8,8 +8,10 @@ pub mod me;
 pub mod oidc;
 pub mod openapi;
 pub mod problem;
+pub mod ratelimit;
 pub mod routes;
 pub mod signin;
+pub mod workspaces;
 
 use std::sync::Arc;
 
@@ -33,6 +35,8 @@ pub struct AppState {
     pub auth: Arc<auth::TokenValidator>,
     /// The user pool's sign-in endpoints and this environment's origin.
     pub oidc: Arc<oidc::OidcClient>,
+    /// Per-route request counts, shared by every worker (TM-013).
+    pub limiter: Arc<ratelimit::Limiter>,
 }
 
 /// Longest accepted `Authorization` header value.
@@ -117,7 +121,6 @@ async fn authenticate(
     if let Some(state) = req.app_data::<web::Data<AppState>>().cloned()
         && let Some(caller) = identify(&req, &state).await
     {
-        req.extensions_mut().insert(routes::Authenticated);
         req.extensions_mut().insert(caller);
     }
     next.call(req).await
@@ -146,7 +149,14 @@ pub fn app(
             ),
         ))
         .app_data(web::PayloadConfig::new(MAX_BODY_BYTES))
-        .app_data(web::JsonConfig::default().limit(MAX_BODY_BYTES))
+        .app_data(
+            web::JsonConfig::default()
+                .limit(MAX_BODY_BYTES)
+                .error_handler(|_, _| problem::ApiError::BadRequest.into()),
+        )
+        .app_data(
+            web::QueryConfig::default().error_handler(|_, _| problem::ApiError::BadRequest.into()),
+        )
         .wrap(
             DefaultHeaders::new()
                 .add((header::X_CONTENT_TYPE_OPTIONS, "nosniff"))

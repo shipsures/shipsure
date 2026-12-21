@@ -71,7 +71,7 @@ pub async fn begin(
     Ok(tx)
 }
 
-fn parse<K: IdKind>(text: &str) -> Result<Id<K>, DbError> {
+pub(crate) fn parse<K: IdKind>(text: &str) -> Result<Id<K>, DbError> {
     Id::parse(text).map_err(|_| DbError::InvalidConfig)
 }
 
@@ -149,12 +149,28 @@ pub async fn create_workspace(
 ) -> Result<WorkspaceId, DbError> {
     let workspace: WorkspaceId = new_id();
     let mut tx = begin(pool, &Scope::member(owner, &workspace)).await?;
+    insert_workspace(&mut tx, owner, &workspace, name, None).await?;
+    tx.commit().await.map_err(DbError::Database)?;
+    Ok(workspace)
+}
+
+/// Insert `workspace` with `owner` as its first owner and audit it, in a
+/// transaction scoped to that workspace.
+pub(crate) async fn insert_workspace(
+    tx: &mut Transaction<'static, Postgres>,
+    owner: &UserId,
+    workspace: &WorkspaceId,
+    name: &str,
+    creation_key: Option<&str>,
+) -> Result<(), DbError> {
     sqlx::query!(
-        "INSERT INTO workspaces (id, name) VALUES ($1, $2)",
+        "INSERT INTO workspaces (id, name, created_by, creation_key) VALUES ($1, $2, $3, $4)",
         workspace.as_str(),
-        name
+        name,
+        owner.as_str(),
+        creation_key
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(DbError::Database)?;
     sqlx::query!(
@@ -163,20 +179,19 @@ pub async fn create_workspace(
         owner.as_str(),
         Role::Owner.as_str()
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(DbError::Database)?;
     record_audit(
-        &mut tx,
-        &workspace,
+        tx,
+        workspace,
         owner.as_str(),
         "workspace.created",
         workspace.as_str(),
         &serde_json::json!({}),
     )
     .await?;
-    tx.commit().await.map_err(DbError::Database)?;
-    Ok(workspace)
+    Ok(())
 }
 
 /// A workspace the user belongs to.

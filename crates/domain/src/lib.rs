@@ -7,5 +7,5 @@ pub mod permission;
 pub mod role;
 pub mod session;
 
-pub use permission::Permission;
+pub use permission::{Access, Permission};
 pub use role::Role;

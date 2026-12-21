@@ -185,6 +185,16 @@ pub async fn callback(
             tracing::warn!(%error, "ID token rejected");
             ApiError::BadGateway
         })?;
+    // A user record (and so any workspace rights) only for a verified
+    // address: invitations are matched against it (TM-047).
+    if let Some(email) = &caller.verified_email {
+        shipsure_db::tenancy::ensure_user(&state.db, &caller.subject, email)
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, "cannot store user");
+                ApiError::Unavailable
+            })?;
+    }
 
     // Always a fresh id: a session id known before sign-in is never reused.
     let session_id = random_token()?;

@@ -23,15 +23,24 @@ pub enum ApiError {
     /// The request is malformed, or a sign-in callback is unknown or expired.
     #[error("bad request")]
     BadRequest,
-    /// The caller is not authenticated, or not allowed (deny by default).
+    /// The caller is not authenticated (deny by default).
     #[error("unauthorized")]
     Unauthorized,
-    /// A cookie-authenticated change came from another origin (CSRF).
+    /// The caller is authenticated but not allowed: not a member of the
+    /// workspace, a role too low, or a cookie-authenticated change from
+    /// another origin (CSRF).
     #[error("forbidden")]
     Forbidden,
-    /// No route matches.
+    /// No route matches, or the named item does not exist.
     #[error("not found")]
     NotFound,
+    /// The request conflicts with the current state (for example removing
+    /// the last owner, or a limit reached).
+    #[error("conflict")]
+    Conflict,
+    /// The route's rate limit for this caller is used up.
+    #[error("too many requests")]
+    TooManyRequests,
     /// A dependency (for example the database) is not available.
     #[error("service unavailable")]
     Unavailable,
@@ -47,6 +56,8 @@ impl ApiError {
             Self::Unauthorized => "Unauthorized",
             Self::Forbidden => "Forbidden",
             Self::NotFound => "Not Found",
+            Self::Conflict => "Conflict",
+            Self::TooManyRequests => "Too Many Requests",
             Self::Unavailable => "Service Unavailable",
             Self::BadGateway => "Bad Gateway",
         }
@@ -60,6 +71,8 @@ impl ResponseError for ApiError {
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Forbidden => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
+            Self::Conflict => StatusCode::CONFLICT,
+            Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             Self::BadGateway => StatusCode::BAD_GATEWAY,
         }
