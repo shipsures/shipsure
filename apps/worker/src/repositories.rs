@@ -29,6 +29,7 @@ struct Job {
 pub struct Repositories {
     github: Option<Arc<GitHub>>,
     templates: Arc<Templates>,
+    topic: Option<String>,
 }
 
 fn failed(error: impl std::fmt::Display) -> WorkerError {
@@ -43,7 +44,23 @@ impl Repositories {
         Self {
             github: github.map(Arc::new),
             templates: Arc::new(templates),
+            topic: None,
         }
+    }
+
+    /// Tag every repository created with the topic `shipsure-<environment>`,
+    /// so the environment's test repositories can be found and deleted
+    /// (decision 0041 §6).
+    #[must_use]
+    pub fn tagged(mut self, environment: &str) -> Self {
+        self.topic = Some(format!("shipsure-{environment}"));
+        self
+    }
+
+    /// The GitHub App client, if configured.
+    #[must_use]
+    pub fn github(&self) -> Option<Arc<GitHub>> {
+        self.github.clone()
     }
 
     /// Handle one `project.repository` message.
@@ -79,6 +96,12 @@ impl Repositories {
             .create_repository(&repo, &job.name)
             .await
             .map_err(failed)?;
+        if let Some(topic) = &self.topic {
+            github
+                .set_topics(&repo, std::slice::from_ref(topic))
+                .await
+                .map_err(failed)?;
+        }
         if !github.is_protected(&repo).await.map_err(failed)? {
             github
                 .commit_files(

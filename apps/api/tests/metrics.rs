@@ -16,6 +16,8 @@ fn state() -> Result<AppState, shipsure_db::DbError> {
     Ok(AppState {
         limiter: std::sync::Arc::default(),
         github_webhook_secret: None,
+        preview: None,
+        sandbox_limit: 1,
         directory: std::sync::Arc::new(
             shipsure_providers::directory::memory::MemoryDirectory::default(),
         ),

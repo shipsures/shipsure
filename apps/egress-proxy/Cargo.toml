@@ -1,0 +1,22 @@
+[package]
+name = "shipsure-egress-proxy"
+description = "Allow-list HTTPS CONNECT proxy for builder sandboxes (decision 0041)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "shipsure-egress-proxy"
+path = "src/main.rs"
+
+[dependencies]
+shipsure-domain = { workspace = true }
+shipsure-telemetry = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["net", "io-util", "sync"] }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

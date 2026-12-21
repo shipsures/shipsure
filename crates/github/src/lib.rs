@@ -237,6 +237,26 @@ fn valid_repo_name(name: &str) -> Result<&str, GitHubError> {
     }
 }
 
+/// `work/ses_<26 characters>` (decision 0040: sessions work on their own
+/// branch).
+fn valid_work_branch(branch: &str) -> bool {
+    branch.strip_prefix("work/ses_").is_some_and(|rest| {
+        rest.len() == 26
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+    })
+}
+
+/// A GitHub topic: lowercase letters, digits and hyphens, at most 50.
+fn valid_topic(topic: &str) -> bool {
+    (1..=50).contains(&topic.len())
+        && !topic.starts_with('-')
+        && topic
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase() || b == b'-')
+}
+
 fn valid_path(path: &str) -> bool {
     !path.is_empty()
         && path.len() <= 1024
@@ -646,6 +666,102 @@ impl GitHub {
                 .iter()
                 .any(|e| Some(e.name.as_str()) == r["name"].as_str())
         }))
+    }
+
+    /// Create `branch` (for example `work/<session-id>`) at `main`'s
+    /// current commit. An existing branch is left as it is, so a resumed
+    /// session keeps its checkpoints and retries are safe.
+    ///
+    /// # Errors
+    /// [`GitHubError`] if GitHub refuses or the branch name is invalid.
+    pub async fn create_branch(&self, repo: &str, branch: &str) -> Result<(), GitHubError> {
+        valid_repo_name(repo)?;
+        if !valid_work_branch(branch) {
+            return Err(GitHubError::Invalid("branch name"));
+        }
+        let token = self.token(&TokenScope::setup(repo)).await?;
+        let head = self.main_head(repo, &token).await?;
+        let (status, _) = self
+            .send(
+                "create branch",
+                Method::POST,
+                &format!("/repos/{}/{repo}/git/refs", self.org),
+                token.expose(),
+                Some(&json!({ "ref": format!("refs/heads/{branch}"), "sha": head })),
+            )
+            .await?;
+        match status {
+            // 422: the branch exists already.
+            StatusCode::CREATED | StatusCode::UNPROCESSABLE_ENTITY => Ok(()),
+            other => Err(GitHubError::Status {
+                call: "create branch",
+                status: other.as_u16(),
+            }),
+        }
+    }
+
+    /// Replace `repo`'s topics (lowercase letters, digits and hyphens).
+    ///
+    /// # Errors
+    /// [`GitHubError`] if GitHub refuses or a topic is invalid.
+    pub async fn set_topics(&self, repo: &str, topics: &[String]) -> Result<(), GitHubError> {
+        valid_repo_name(repo)?;
+        if !topics.iter().all(|t| valid_topic(t)) {
+            return Err(GitHubError::Invalid("topic"));
+        }
+        let token = self.token(&TokenScope::setup(repo)).await?;
+        self.expect::<Value>(
+            "set topics",
+            Method::PUT,
+            &format!("/repos/{}/{repo}/topics", self.org),
+            token.expose(),
+            Some(&json!({ "names": topics })),
+            &[StatusCode::OK],
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// The names of the organisation's repositories that carry `topic`
+    /// (up to 1,000 repositories are looked at).
+    ///
+    /// # Errors
+    /// [`GitHubError`] if GitHub refuses.
+    pub async fn repositories_with_topic(&self, topic: &str) -> Result<Vec<String>, GitHubError> {
+        #[derive(Deserialize)]
+        struct Repo {
+            name: String,
+            #[serde(default)]
+            topics: Vec<String>,
+        }
+        let token = self.token(&TokenScope::create_repositories()).await?;
+        let mut names = Vec::new();
+        for page in 1..=10u32 {
+            let repos: Vec<Repo> = self
+                .expect(
+                    "list repositories",
+                    Method::GET,
+                    &format!(
+                        "/orgs/{}/repos?per_page=100&page={page}&sort=created",
+                        self.org
+                    ),
+                    token.expose(),
+                    None,
+                    &[StatusCode::OK],
+                )
+                .await?;
+            let last = repos.len() < 100;
+            names.extend(
+                repos
+                    .into_iter()
+                    .filter(|r| r.topics.iter().any(|t| t == topic))
+                    .map(|r| r.name),
+            );
+            if last {
+                break;
+            }
+        }
+        Ok(names)
     }
 
     /// Delete `repo` (the deploy check's throwaway repository only).

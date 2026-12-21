@@ -3,6 +3,8 @@ resolver = "3"
 members = [
   "apps/api",
   "apps/worker",
+  "apps/egress-proxy",
+  "apps/preview-proxy",
   "crates/domain",
   "crates/db",
   "crates/manifest",
@@ -51,6 +53,7 @@ aws-config = "=1.15.0"
 aws-sdk-sqs = "=1.126.0"
 aws-sdk-cognitoidentityprovider = "=1.156.0"
 aws-sdk-secretsmanager = "=1.133.0"
+aws-sdk-ecs = "=1.166.0"
 aws-lc-rs = "=1.20.0"
 base64 = "=0.23.1"
 url = "=2.5.9"

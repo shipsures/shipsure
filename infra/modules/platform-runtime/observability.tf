@@ -12,12 +12,13 @@ locals {
   jobs_dlq      = "${local.prefix}-jobs-dlq"
 
   lb_dimension = { LoadBalancer = aws_lb.this.arn_suffix }
-  tg_dimensions = {
-    for k in ["api", "web"] : k => merge(local.lb_dimension, { TargetGroup = aws_lb_target_group.service[k].arn_suffix })
-  }
+  tg_dimensions = merge(
+    { for k in ["api", "web"] : k => merge(local.lb_dimension, { TargetGroup = aws_lb_target_group.service[k].arn_suffix }) },
+    { preview-proxy = { LoadBalancer = aws_lb.preview.arn_suffix, TargetGroup = aws_lb_target_group.preview.arn_suffix } },
+  )
 
   alarms = merge(
-    { for k in ["api", "web"] : "${k}-5xx" => {
+    { for k in ["api", "web", "preview-proxy"] : "${k}-5xx" => {
       description = "${k} answers with server errors (5xx)"
       namespace   = "AWS/ApplicationELB"
       metric      = "HTTPCode_Target_5XX_Count"
@@ -45,7 +46,7 @@ locals {
       runbook     = "slow-responses"
       evaluations = 1
     } },
-    { for k in ["api", "web"] : "${k}-unhealthy" => {
+    { for k in ["api", "web", "preview-proxy"] : "${k}-unhealthy" => {
       description = "${k} has a target the load balancer considers unhealthy"
       namespace   = "AWS/ApplicationELB"
       metric      = "UnHealthyHostCount"
@@ -61,7 +62,7 @@ locals {
     } },
     # Without Container Insights (it costs per task), ECS reports CPU per
     # service only while tasks run: no samples means nothing is running.
-    { for k in ["api", "web", "worker"] : "${k}-not-running" => {
+    { for k in ["api", "web", "worker", "egress-proxy", "preview-proxy"] : "${k}-not-running" => {
       description = "${k} has no running task"
       namespace   = "AWS/ECS"
       metric      = "CPUUtilization"
@@ -123,7 +124,7 @@ locals {
 
   # The Rust services log JSON with "level"; the collector logs JSON with a
   # lower-case level. The Next.js server's output is not structured yet.
-  error_log_services = toset(["api", "worker"])
+  error_log_services = toset(["api", "worker", "egress-proxy", "preview-proxy"])
 }
 
 resource "aws_cloudwatch_log_metric_filter" "errors" {
@@ -166,7 +167,7 @@ resource "aws_cloudwatch_metric_alarm" "this" {
 
   # Created after the services and destroyed before them, so starting and
   # tearing down an environment does not fire "not running".
-  depends_on = [aws_cloudwatch_log_metric_filter.errors, aws_ecs_service.this]
+  depends_on = [aws_cloudwatch_log_metric_filter.errors, aws_ecs_service.this, aws_ecs_service.proxy]
 }
 
 resource "aws_cloudwatch_dashboard" "this" {
@@ -187,7 +188,7 @@ resource "aws_cloudwatch_dashboard" "this" {
           region = local.region
           stat   = "Sum"
           period = 60
-          metrics = [for k in ["api", "web"] : concat(
+          metrics = [for k in ["api", "web", "preview-proxy"] : concat(
             ["AWS/ApplicationELB", "RequestCount"],
             flatten([for n, v in local.tg_dimensions[k] : [n, v]]),
             [{ label = k }]
@@ -201,7 +202,7 @@ resource "aws_cloudwatch_dashboard" "this" {
           region = local.region
           stat   = "Sum"
           period = 60
-          metrics = [for k in ["api", "web"] : concat(
+          metrics = [for k in ["api", "web", "preview-proxy"] : concat(
             ["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count"],
             flatten([for n, v in local.tg_dimensions[k] : [n, v]]),
             [{ label = k }]
@@ -215,7 +216,7 @@ resource "aws_cloudwatch_dashboard" "this" {
           region = local.region
           stat   = "p95"
           period = 60
-          metrics = [for k in ["api", "web"] : concat(
+          metrics = [for k in ["api", "web", "preview-proxy"] : concat(
             ["AWS/ApplicationELB", "TargetResponseTime"],
             flatten([for n, v in local.tg_dimensions[k] : [n, v]]),
             [{ label = k }]
@@ -239,9 +240,18 @@ resource "aws_cloudwatch_dashboard" "this" {
       {
         type = "log", x = 0, y = 16, width = 24, height = 6
         properties = {
+          title  = "Sandboxes: started, stopped, ready time and egress refusals"
+          region = local.region
+          query  = "SOURCE '${aws_cloudwatch_log_group.service["worker"].name}' | SOURCE '${aws_cloudwatch_log_group.service["egress-proxy"].name}' | fields @timestamp, @logStream, message, session_id, sandbox_ready_seconds, host, verdict | filter ispresent(session_id) or verdict = 'refused' | sort @timestamp desc | limit 50"
+          view   = "table"
+        }
+      },
+      {
+        type = "log", x = 0, y = 22, width = 24, height = 6
+        properties = {
           title  = "Recent ERROR lines"
           region = local.region
-          query  = "SOURCE '${aws_cloudwatch_log_group.service["api"].name}' | SOURCE '${aws_cloudwatch_log_group.service["worker"].name}' | fields @timestamp, @logStream, message | filter level = 'ERROR' or level = 'error' | sort @timestamp desc | limit 50"
+          query  = "SOURCE '${aws_cloudwatch_log_group.service["api"].name}' | SOURCE '${aws_cloudwatch_log_group.service["worker"].name}' | SOURCE '${aws_cloudwatch_log_group.service["egress-proxy"].name}' | SOURCE '${aws_cloudwatch_log_group.service["preview-proxy"].name}' | fields @timestamp, @logStream, message | filter level = 'ERROR' or level = 'error' | sort @timestamp desc | limit 50"
           view   = "table"
         }
       },

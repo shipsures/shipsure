@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE builder_sessions SET sandbox = $2, state = $3, updated_at = now()\n         WHERE id = $1 AND state IN ('starting', 'running')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7415721b2385d71c7e1933231dc649c68a82b31cb6a886d803deba531bf969bf"
+}

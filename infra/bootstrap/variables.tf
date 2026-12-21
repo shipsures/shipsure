@@ -55,11 +55,11 @@ variable "github_oidc_subject_prefix" {
 }
 
 variable "environments" {
-  description = "Platform environments in this account, each with its own deploy role and VPC (decision 0029)."
-  type        = map(object({ cidr_block = string }))
+  description = "Platform environments in this account, each with its own deploy role, platform VPC and sandbox VPC (decisions 0029, 0041)."
+  type        = map(object({ cidr_block = string, sandbox_cidr_block = string }))
   default = {
-    dev     = { cidr_block = "10.10.0.0/16" }
-    staging = { cidr_block = "10.20.0.0/16" }
+    dev     = { cidr_block = "10.10.0.0/16", sandbox_cidr_block = "10.110.0.0/16" }
+    staging = { cidr_block = "10.20.0.0/16", sandbox_cidr_block = "10.120.0.0/16" }
   }
 }
 

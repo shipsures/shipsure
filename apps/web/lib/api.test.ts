@@ -130,6 +130,23 @@ describe("callApi", () => {
     });
   });
 
+  it("passes on a named problem type, but not about:blank", async () => {
+    const opts = { sessionId: "abc" };
+    const limit = {
+      type: "urn:shipsure:problem:sandbox-limit",
+      title: "Sandbox limit reached",
+      status: 409,
+    };
+    expect(await callApi("http://api", "/x", opts, fakeFetch(409, limit))).toEqual({
+      kind: "refused",
+      status: 409,
+      problem: "urn:shipsure:problem:sandbox-limit",
+    });
+    const plain = await callApi("http://api", "/x", opts, fakeFetch(409, { type: "about:blank" }));
+    expect(plain).toEqual({ kind: "refused", status: 409 });
+    expect(plain.kind === "refused" && plain.problem).toBeFalsy();
+  });
+
   it("treats a malformed answer or a network failure as unavailable", async () => {
     const opts = { sessionId: "abc", schema: WorkspacePage };
     expect(await callApi("http://api", "/x", opts, fakeFetch(200, { items: "nope" }))).toEqual({

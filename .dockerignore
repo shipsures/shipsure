@@ -5,6 +5,10 @@
 !rust-toolchain.toml
 !apps/api/
 !apps/worker/
+!apps/egress-proxy/
+!apps/preview-proxy/
+!apps/sandbox/
+!packages/sdk-rust/
 !crates/
 !templates/
 **/node_modules

@@ -67,6 +67,8 @@ struct Fake {
     commits: Mutex<u32>,
     files: Mutex<Vec<(String, Vec<u8>)>>,
     blobs: Mutex<Vec<Vec<u8>>>,
+    branches: Mutex<Vec<String>>,
+    topics: Mutex<Vec<Value>>,
 }
 
 #[cfg(test)]
@@ -118,6 +120,20 @@ async fn handle(fake: web::Data<Fake>, req: HttpRequest, body: web::Bytes) -> Ht
             HttpResponse::Created().json(json!({ "sha": "c1" }))
         }
         ("PATCH", ["", "repos", "apps-org", _, "git", "refs", "heads", "main"]) => {
+            HttpResponse::Ok().json(json!({}))
+        }
+        ("POST", ["", "repos", "apps-org", _, "git", "refs"]) => {
+            fake.branches
+                .lock()
+                .expect("lock")
+                .push(json["ref"].as_str().unwrap_or_default().to_owned());
+            HttpResponse::Created().json(json!({}))
+        }
+        ("PUT", ["", "repos", "apps-org", _, "topics"]) => {
+            fake.topics
+                .lock()
+                .expect("lock")
+                .push(json["names"].clone());
             HttpResponse::Ok().json(json!({}))
         }
         ("GET", ["", "repos", "apps-org", _, "rulesets"]) => {
@@ -215,6 +231,7 @@ async fn a_new_project_gets_a_protected_repository_from_the_templates() {
     let unconfigured = PlatformHandler {
         pool: pool.clone(),
         repositories: Repositories::new(None, templates()),
+        sessions: None,
     };
     let consumed = consume_once(&pool, &queue, &unconfigured, Duration::ZERO)
         .await
@@ -225,6 +242,7 @@ async fn a_new_project_gets_a_protected_repository_from_the_templates() {
     let handler = PlatformHandler {
         pool: pool.clone(),
         repositories: Repositories::new(Some(github(fake.clone())), templates()),
+        sessions: None,
     };
     queue.expire_visibility();
     let consumed = consume_once(&pool, &queue, &handler, Duration::ZERO)
@@ -295,5 +313,312 @@ async fn a_new_project_gets_a_protected_repository_from_the_templates() {
             .await
             .is_err(),
         "malformed job"
+    );
+}
+
+/// A sandbox runtime that records what it was asked and answers with a
+/// state the test sets.
+#[cfg(test)]
+#[derive(Default)]
+struct FakeSandboxes {
+    started: Mutex<Vec<shipsure_providers::SandboxSpec>>,
+    stopped: Mutex<Vec<(String, String)>>,
+    state: Mutex<Option<shipsure_providers::SandboxState>>,
+}
+
+#[cfg(test)]
+impl shipsure_providers::Sandboxes for FakeSandboxes {
+    async fn create_sandbox(
+        &self,
+        spec: &shipsure_providers::SandboxSpec,
+    ) -> Result<String, shipsure_providers::SandboxError> {
+        let mut started = self.started.lock().expect("lock");
+        started.push(spec.clone());
+        Ok(format!("arn:task/{}", started.len()))
+    }
+    async fn sandbox_status(
+        &self,
+        _: &str,
+    ) -> Result<shipsure_providers::SandboxState, shipsure_providers::SandboxError> {
+        Ok(self
+            .state
+            .lock()
+            .expect("lock")
+            .unwrap_or(shipsure_providers::SandboxState::Starting))
+    }
+    async fn stop_sandbox(
+        &self,
+        reference: &str,
+        reason: &str,
+    ) -> Result<(), shipsure_providers::SandboxError> {
+        self.stopped
+            .lock()
+            .expect("lock")
+            .push((reference.to_owned(), reason.to_owned()));
+        Ok(())
+    }
+    async fn find_sandbox(
+        &self,
+        _: &str,
+    ) -> Result<Option<shipsure_providers::SandboxAddress>, shipsure_providers::SandboxError> {
+        Ok(None)
+    }
+}
+
+#[cfg(test)]
+fn started(outcome: shipsure_db::builder::StartOutcome) -> shipsure_db::builder::SessionView {
+    match outcome {
+        shipsure_db::builder::StartOutcome::Started(s) => Some(s),
+        _ => None,
+    }
+    .expect("expected a start")
+}
+
+#[cfg(test)]
+async fn session_state(pool: &PgPool, id: &str) -> (String, Option<String>, Option<String>) {
+    shipsure_db::sqlx::query_as(
+        "SELECT state, sandbox, stop_reason FROM builder_sessions WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .expect("session")
+}
+
+/// Builder sandboxes (M1.6): a start creates the work branch, gives the
+/// sandbox a token for the repository and the branch, and records it;
+/// redelivery starts nothing twice; the reaper marks it running, stops it
+/// when idle, fails it when it vanishes or never starts; a stop request
+/// stops it.
+#[actix_web::test]
+async fn sandboxes_start_run_idle_stop_and_fail() {
+    use shipsure_db::builder;
+    use shipsure_worker::sessions::Sessions;
+    let db = TestDatabase::start().expect("db");
+    let pool = pool(&db).await;
+    let user = tenancy::ensure_user(&pool, "sub-1", &format!("ada{}example.test", '@'))
+        .await
+        .expect("user");
+    let workspace = tenancy::create_workspace(&pool, &user, "A")
+        .await
+        .expect("workspace");
+    let project = tenancy::create_project(
+        &pool,
+        &user,
+        &workspace,
+        &tenancy::NewProject {
+            name: "Butik".into(),
+            slug: "butik".into(),
+            backend: "rust-actix".into(),
+            web_kind: "static".into(),
+        },
+    )
+    .await
+    .expect("project");
+    tenancy::set_repository(
+        &pool,
+        &workspace,
+        &project,
+        Some("apps-org/butik-12345678"),
+        "ready",
+    )
+    .await
+    .expect("ready");
+    // The repository job queued with the project is not under test here.
+    shipsure_db::sqlx::query("DELETE FROM outbox")
+        .execute(&pool)
+        .await
+        .expect("clear");
+
+    let fake = web::Data::new(Fake::default());
+    let sandboxes = std::sync::Arc::new(FakeSandboxes::default());
+    let sessions = Sessions::new(
+        sandboxes.clone(),
+        Some(std::sync::Arc::new(github(fake.clone()))),
+    );
+    let handler = PlatformHandler {
+        pool: pool.clone(),
+        repositories: Repositories::new(None, templates()),
+        sessions: Some(sessions.clone()),
+    };
+    let queue = MemoryQueue::default();
+    let start = |limit| builder::start_session(&pool, &user, &workspace, &project, limit);
+
+    let first = started(start(1).await.expect("start"));
+    relay_once(&pool, &queue).await.expect("relay");
+    assert_eq!(
+        consume_once(&pool, &queue, &handler, Duration::ZERO)
+            .await
+            .expect("consume")
+            .handled,
+        1
+    );
+    let spec = sandboxes.started.lock().expect("lock")[0].clone();
+    assert_eq!(spec.session_id, first.id.as_str());
+    assert_eq!(spec.repository, "apps-org/butik-12345678");
+    assert_eq!(spec.branch, format!("work/{}", first.id.as_str()));
+    assert_eq!(spec.git_token, "ghs_test");
+    assert_eq!(spec.web_kind, "static");
+    assert_eq!(
+        *fake.branches.lock().expect("lock"),
+        [format!("refs/heads/work/{}", first.id.as_str())]
+    );
+    assert_eq!(
+        session_state(&pool, first.id.as_str()).await,
+        ("starting".into(), Some("arn:task/1".into()), None)
+    );
+
+    // A redelivered start starts nothing new.
+    let payload = json!({ "workspace_id": workspace.as_str(), "session_id": first.id.as_str() });
+    sessions.start(&pool, &payload).await.expect("again");
+    assert_eq!(sandboxes.started.lock().expect("lock").len(), 1);
+
+    // Running, then idle for longer than the limit: stopped.
+    *sandboxes.state.lock().expect("lock") = Some(shipsure_providers::SandboxState::Running);
+    assert_eq!(sessions.reap(&pool).await.expect("reap"), 0);
+    assert_eq!(session_state(&pool, first.id.as_str()).await.0, "running");
+    shipsure_db::sqlx::query(
+        "UPDATE builder_sessions SET last_seen_at = now() - interval '16 minutes'",
+    )
+    .execute(&pool)
+    .await
+    .expect("idle");
+    assert_eq!(sessions.reap(&pool).await.expect("reap"), 1);
+    assert_eq!(
+        session_state(&pool, first.id.as_str()).await,
+        (
+            "stopped".into(),
+            Some("arn:task/1".into()),
+            Some("idle".into())
+        )
+    );
+    assert_eq!(
+        sandboxes.stopped.lock().expect("lock").as_slice(),
+        [("arn:task/1".to_owned(), "idle".to_owned())]
+    );
+
+    // A sandbox that vanishes fails its session.
+    let second = started(start(1).await.expect("start"));
+    sessions
+        .start(
+            &pool,
+            &json!({ "workspace_id": workspace.as_str(), "session_id": second.id.as_str() }),
+        )
+        .await
+        .expect("start");
+    *sandboxes.state.lock().expect("lock") = Some(shipsure_providers::SandboxState::Stopped);
+    assert_eq!(sessions.reap(&pool).await.expect("reap"), 1);
+    assert_eq!(
+        session_state(&pool, second.id.as_str()).await.2.as_deref(),
+        Some("sandbox-stopped")
+    );
+
+    // A stop request stops the sandbox through the queue.
+    *sandboxes.state.lock().expect("lock") = Some(shipsure_providers::SandboxState::Running);
+    let third = started(start(1).await.expect("start"));
+    shipsure_db::sqlx::query("DELETE FROM outbox")
+        .execute(&pool)
+        .await
+        .expect("clear");
+    sessions
+        .start(
+            &pool,
+            &json!({ "workspace_id": workspace.as_str(), "session_id": third.id.as_str() }),
+        )
+        .await
+        .expect("start");
+    assert!(
+        builder::request_stop(&pool, &user, &workspace, &third.id)
+            .await
+            .expect("stop")
+    );
+    relay_once(&pool, &queue).await.expect("relay");
+    assert_eq!(
+        consume_once(&pool, &queue, &handler, Duration::ZERO)
+            .await
+            .expect("consume")
+            .handled,
+        1
+    );
+    assert_eq!(
+        session_state(&pool, third.id.as_str()).await,
+        (
+            "stopped".into(),
+            Some("arn:task/3".into()),
+            Some("stopped-by-user".into())
+        )
+    );
+
+    // A session whose sandbox never started fails after the start limit.
+    let fourth = started(start(1).await.expect("start"));
+    shipsure_db::sqlx::query(
+        "UPDATE builder_sessions SET created_at = now() - interval '16 minutes' WHERE id = $1",
+    )
+    .bind(fourth.id.as_str())
+    .execute(&pool)
+    .await
+    .expect("old");
+    assert_eq!(sessions.reap(&pool).await.expect("reap"), 1);
+    assert_eq!(
+        session_state(&pool, fourth.id.as_str()).await,
+        ("failed".into(), None, Some("start-timeout".into()))
+    );
+
+    // Without the App key a start waits for a retry.
+    let no_app = Sessions::new(sandboxes.clone(), None);
+    let fifth = started(start(1).await.expect("start"));
+    assert!(
+        no_app
+            .start(
+                &pool,
+                &json!({ "workspace_id": workspace.as_str(), "session_id": fifth.id.as_str() })
+            )
+            .await
+            .is_err()
+    );
+}
+
+/// Repositories an environment creates carry its topic (decision 0041 §6).
+#[actix_web::test]
+async fn repositories_are_tagged_with_the_environment() {
+    let db = TestDatabase::start().expect("db");
+    let pool = pool(&db).await;
+    let user = tenancy::ensure_user(&pool, "sub-1", &format!("ada{}example.test", '@'))
+        .await
+        .expect("user");
+    let workspace = tenancy::create_workspace(&pool, &user, "A")
+        .await
+        .expect("workspace");
+    tenancy::create_project(
+        &pool,
+        &user,
+        &workspace,
+        &tenancy::NewProject {
+            name: "E2E Butik".into(),
+            slug: "e2e-butik".into(),
+            backend: "rust-actix".into(),
+            web_kind: "static".into(),
+        },
+    )
+    .await
+    .expect("project");
+    let fake = web::Data::new(Fake::default());
+    let handler = PlatformHandler {
+        pool: pool.clone(),
+        repositories: Repositories::new(Some(github(fake.clone())), templates()).tagged("staging"),
+        sessions: None,
+    };
+    let queue = MemoryQueue::default();
+    relay_once(&pool, &queue).await.expect("relay");
+    assert_eq!(
+        consume_once(&pool, &queue, &handler, Duration::ZERO)
+            .await
+            .expect("consume")
+            .handled,
+        1
+    );
+    assert_eq!(
+        *fake.topics.lock().expect("lock"),
+        [json!(["shipsure-staging"])]
     );
 }

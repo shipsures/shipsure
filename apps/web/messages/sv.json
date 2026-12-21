@@ -63,5 +63,15 @@
   "projectExists": "Det finns redan ett projekt med det namnet.",
   "answerAll": "Svara på frågorna först.",
   "kindStatic": "för inloggade användare",
-  "kindServer": "med sidor som visas direkt för alla"
+  "kindServer": "med sidor som visas direkt för alla",
+  "previewStart": "Starta förhandsvisning",
+  "previewStarting": "Förhandsvisningen startar. Det tar några minuter.",
+  "previewRunning": "Förhandsvisningen är igång.",
+  "previewOpen": "Öppna förhandsvisningen",
+  "previewStop": "Stoppa förhandsvisningen",
+  "previewStopped": "Förhandsvisningen är stoppad.",
+  "previewFailed": "Förhandsvisningen kunde inte starta. Försök igen.",
+  "previewNotReady": "Appen förbereds fortfarande. Försök igen om en stund.",
+  "previewLimit": "Du har redan en förhandsvisning igång. Stoppa den först.",
+  "previewIdle": "Förhandsvisningen stoppas efter 15 minuter utan aktivitet på den här sidan."
 }

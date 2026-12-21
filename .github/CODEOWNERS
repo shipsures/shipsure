@@ -17,6 +17,13 @@
 /apps/api/src/lib.rs             @SvenSjoqvist
 /crates/domain/src/session.rs    @SvenSjoqvist
 /Dockerfile                      @SvenSjoqvist
+# Builder sandboxes, their network and the preview (TM-005, TM-007, TM-011)
+/apps/egress-proxy/              @SvenSjoqvist
+/apps/preview-proxy/             @SvenSjoqvist
+/apps/sandbox/                   @SvenSjoqvist
+/apps/api/src/sessions.rs        @SvenSjoqvist
+/crates/domain/src/preview.rs    @SvenSjoqvist
+/crates/domain/src/net.rs        @SvenSjoqvist
 # Billing
 /apps/api/src/billing/           @SvenSjoqvist
 # Deploy pipeline and CI

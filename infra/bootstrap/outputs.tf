@@ -34,3 +34,9 @@ output "network" {
   value       = module.network
   sensitive   = true
 }
+
+output "sandbox_network" {
+  description = "Sandbox VPC and subnet ids per environment (decision 0041)."
+  value       = module.sandbox_network
+  sensitive   = true
+}

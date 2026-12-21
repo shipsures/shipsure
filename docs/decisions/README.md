@@ -76,7 +76,8 @@ Each option and why it was not chosen.
 | [0037](0037-platform-admins-and-tester-invitations.md) | Platform admins with an authenticator app invite testers; platform audit log | Accepted (PR #59) |
 | [0038](0038-templates-and-sdk-layout.md) | Templates and the SDK as their own workspaces; template auth module design; frontend templates | Accepted (PR #61) |
 | [0039](0039-stack-recommendation.md) | Stack recommendation at project creation: rubric v1, cost difference, template commit in the audit log | Accepted (PR #61) |
-| [0040](0040-app-repositories-on-github.md) | App repositories in a free GitHub organisation, public for now; the platform GitHub App, rulesets, scoped tokens, signed webhooks | Proposed |
+| [0040](0040-app-repositories-on-github.md) | App repositories in a free GitHub organisation, public for now; the platform GitHub App, rulesets, scoped tokens, signed webhooks | Accepted (PR #62) |
+| [0041](0041-sandbox-egress-and-preview.md) | Sandboxes, the egress proxy and the preview proxy: sandbox VPC, DNS Firewall, preview tokens, one sandbox per tester, idle stop | Proposed |
 
 ## Open owner decisions
 

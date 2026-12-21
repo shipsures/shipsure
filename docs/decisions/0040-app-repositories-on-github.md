@@ -1,6 +1,6 @@
 # 0040. App repositories in a free GitHub organisation, public for now (M1.5)
 
-- Status: Proposed (accepted when the owner merges the pull request that adds this note)
+- Status: Accepted (PR #62, merged by the owner 2026-12-21)
 - Date: 2026-12-21
 - Deciders: owner (the plan choice, 2026-12-21)
 - Amends: `docs/plan/09-git-and-github-integration.md` (repositories are public during the tester phase); `docs/phases/phase-1-plan.md` M1.5

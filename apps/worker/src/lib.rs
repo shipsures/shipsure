@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod repositories;
+pub mod sessions;
 pub mod templates;
 
 use std::{future::Future, time::Duration};
@@ -120,23 +121,42 @@ fn ping(envelope: &Envelope) -> Result<(), WorkerError> {
     }
 }
 
-/// The platform's handler: pings, and creating project repositories (M1.5).
+/// The platform's handler: pings, creating project repositories (M1.5)
+/// and starting and stopping builder sandboxes (M1.6).
 #[derive(Debug, Clone)]
 pub struct PlatformHandler {
     /// Database pool.
     pub pool: PgPool,
     /// Repository creation.
     pub repositories: repositories::Repositories,
+    /// Builder sandboxes; `None` where no sandbox runtime is configured
+    /// (session jobs then fail and wait).
+    pub sessions: Option<sessions::Sessions>,
+}
+
+impl PlatformHandler {
+    fn sessions(&self) -> Result<&sessions::Sessions, WorkerError> {
+        self.sessions
+            .as_ref()
+            .ok_or_else(|| WorkerError::Handler("no sandbox runtime configured".to_owned()))
+    }
 }
 
 impl Handler for PlatformHandler {
     async fn handle(&self, envelope: &Envelope) -> Result<(), WorkerError> {
-        if envelope.topic == shipsure_db::tenancy::REPOSITORY_TOPIC {
-            self.repositories
-                .handle(&self.pool, &envelope.payload)
-                .await
-        } else {
-            ping(envelope)
+        match envelope.topic.as_str() {
+            shipsure_db::tenancy::REPOSITORY_TOPIC => {
+                self.repositories
+                    .handle(&self.pool, &envelope.payload)
+                    .await
+            }
+            shipsure_db::builder::SESSION_START_TOPIC => {
+                self.sessions()?.start(&self.pool, &envelope.payload).await
+            }
+            shipsure_db::builder::SESSION_STOP_TOPIC => {
+                self.sessions()?.stop(&self.pool, &envelope.payload).await
+            }
+            _ => ping(envelope),
         }
     }
 }

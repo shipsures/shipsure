@@ -1,0 +1,28 @@
+[package]
+name = "shipsure-preview-proxy"
+description = "Authenticated preview proxy for builder sandboxes (decision 0041)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "shipsure-preview-proxy"
+path = "src/main.rs"
+
+[dependencies]
+actix-web = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+shipsure-domain = { workspace = true }
+shipsure-providers = { workspace = true }
+shipsure-providers-aws = { workspace = true }
+shipsure-telemetry = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["net"] }
+tracing = { workspace = true }
+tracing-actix-web = { workspace = true }
+
+[lints]
+workspace = true
