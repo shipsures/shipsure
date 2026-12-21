@@ -29,7 +29,13 @@ RUN apt-get update \
     && echo "${RDS_CA_SHA256}  /out/rds-ca.pem" | sha256sum -c - \
     && rustup target add "$(uname -m)-unknown-linux-musl" \
     && cargo install cargo-auditable --version 0.7.8 --locked
+# The platform commit the image is built from; new projects record it as
+# their template version (TM-053). The deploy passes it; local builds say
+# "unknown".
+ARG SHIPSURE_COMMIT=unknown
+ENV SHIPSURE_COMMIT=${SHIPSURE_COMMIT}
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY templates/stack-rubric.yaml templates/stack-rubric.yaml
 COPY apps/api apps/api
 COPY apps/worker apps/worker
 COPY crates crates

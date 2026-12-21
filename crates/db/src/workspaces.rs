@@ -486,3 +486,60 @@ pub async fn accept(
     tx.commit().await.map_err(db)?;
     Ok(summary(&row.id, row.name, &row.role)?)
 }
+
+/// A project as listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectRow {
+    /// Its id.
+    pub id: shipsure_domain::ids::ProjectId,
+    /// Display name.
+    pub name: String,
+    /// Slug, unique in the workspace.
+    pub slug: String,
+    /// `static` or `server`.
+    pub web_kind: String,
+}
+
+/// One page of the scope's workspace's active projects, in id order.
+/// Row-level security supplies the workspace.
+///
+/// # Errors
+/// [`DbError::Database`] if the query fails.
+pub async fn projects(
+    pool: &PgPool,
+    scope: &Scope,
+    after: Option<&shipsure_domain::ids::ProjectId>,
+    limit: i64,
+) -> Result<Vec<ProjectRow>, DbError> {
+    let mut tx = begin(pool, scope).await?;
+    let rows = sqlx::query!(
+        "SELECT id, name, slug, web_kind FROM projects
+         WHERE status = 'active' AND id > $1
+         ORDER BY id
+         LIMIT $2",
+        after.map_or("", |a| a.as_str()),
+        limit
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(DbError::Database)?;
+    tx.commit().await.map_err(DbError::Database)?;
+    rows.into_iter()
+        .map(|r| {
+            Ok(ProjectRow {
+                id: parse(&r.id)?,
+                name: r.name,
+                slug: r.slug,
+                web_kind: r.web_kind,
+            })
+        })
+        .collect()
+}
+
+/// Whether `error` is a unique-constraint violation (for example a slug
+/// already used in the workspace).
+#[must_use]
+pub fn is_duplicate(error: &DbError) -> bool {
+    matches!(error, DbError::Database(e)
+        if e.as_database_error().and_then(sqlx::error::DatabaseError::code).as_deref() == Some("23505"))
+}

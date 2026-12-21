@@ -172,6 +172,9 @@ fn request_for(spec: &routes::RouteSpec, workspace: &str, member: &str) -> (Stri
             Some(json!({ "email": email("newcomer"), "role": "viewer" }))
         }
         ("PUT", _) => Some(json!({ "role": "viewer" })),
+        ("POST", p) if p.ends_with("/projects") => Some(json!({
+            "name": "Intrång", "answers": { "public_pages": "no" }, "choice": "recommended"
+        })),
         _ => None,
     };
     (path, body)
@@ -436,6 +439,7 @@ async fn no_workspace_route_reaches_another_workspace() {
     assert_eq!(status, StatusCode::CREATED);
 
     let state = "SELECT (SELECT count(*) FROM memberships)
+                      + (SELECT count(*) FROM projects) * 100
                       + (SELECT count(*) FROM invitations) * 1000
                       + (SELECT count(*) FROM audit_events) * 1000000
                       + (SELECT count(*) FROM memberships WHERE role = 'owner') * 1000000000";
@@ -910,4 +914,114 @@ async fn only_an_admin_with_a_second_factor_invites_testers() {
     h.directory.set_failing(true);
     let (code, _) = invite(admin, body()).await;
     assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+/// M1.4: the recommendation comes from the rubric, the customer's choice
+/// decides `web_kind`, and the audit event records answers, choice, rubric
+/// version and template commit (TM-053).
+#[actix_web::test]
+async fn projects_are_created_from_the_recommendation_and_audited() {
+    let h = harness().await;
+    let srv = atest::init_service(app(h.state.clone())).await;
+    let alice = h.person("alice").await;
+    let (_, ws) = call!(&srv, POST, "/v1/workspaces", alice, json!({ "name": "A" })).await;
+    let id = ws["id"].as_str().expect("id").to_owned();
+
+    let (status, rubric) = call!(&srv, GET, "/v1/stack/rubric", alice).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rubric["version"], 1);
+    assert!(
+        rubric["questions"]
+            .as_array()
+            .is_some_and(|q| !q.is_empty() && q.len() <= 3)
+    );
+
+    let shop = json!({ "public_pages": "yes", "findable": "yes" });
+    let (status, rec) = call!(
+        &srv,
+        POST,
+        "/v1/stack/recommendation",
+        alice,
+        json!({ "answers": shop })
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        (rec["recommended"].clone(), rec["alternative"].clone()),
+        (json!("server"), json!("static"))
+    );
+    assert_eq!(rec["monthly_cost_difference_usd"], 8);
+    assert!(rec["reason"]["sv"].as_str().is_some_and(|r| !r.is_empty()));
+
+    let projects_uri = format!("/v1/workspaces/{id}/projects");
+    let create = |name: &str, answers: Value, choice: &str| {
+        call(
+            &srv,
+            Method::POST,
+            &projects_uri,
+            Some(&alice.token),
+            Some(json!({ "name": name, "answers": answers, "choice": choice })),
+        )
+    };
+    let (status, shop_project) = create("Café Åre butik", shop.clone(), "recommended").await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(shop_project["slug"], "cafe-are-butik");
+    assert_eq!(shop_project["web_kind"], "server");
+    let (status, other) = create("Intern lista", shop.clone(), "alternative").await;
+    assert_eq!(
+        (status, other["web_kind"].clone()),
+        (StatusCode::CREATED, json!("static"))
+    );
+
+    let (status, _) = create("Café Åre butik", shop.clone(), "recommended").await;
+    assert_eq!(status, StatusCode::CONFLICT, "same name, same slug");
+    for (name, answers) in [
+        ("X", json!({ "public_pages": "yes" })),
+        ("X", json!({ "public_pages": "no", "findable": "yes" })),
+        ("X", json!({ "colour": "yes" })),
+        ("!!!", json!({ "public_pages": "no" })),
+        ("", json!({ "public_pages": "no" })),
+    ] {
+        let (status, _) = create(name, answers.clone(), "recommended").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{name:?} {answers}");
+    }
+
+    let (status, page) = call!(
+        &srv,
+        GET,
+        format!("/v1/workspaces/{id}/projects?limit=1"),
+        alice
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(page["items"][0]["id"], shop_project["id"]);
+    let next = page["next"].as_str().expect("next").to_owned();
+    let (_, rest) = call!(
+        &srv,
+        GET,
+        format!("/v1/workspaces/{id}/projects?after={next}"),
+        alice
+    )
+    .await;
+    assert_eq!(rest["items"][0]["id"], other["id"]);
+
+    let details: Value = shipsure_db::sqlx::query_scalar(
+        "SELECT details FROM audit_events WHERE action = 'project.created' AND subject = $1",
+    )
+    .bind(shop_project["id"].as_str().expect("id"))
+    .fetch_one(&h.admin)
+    .await
+    .expect("audit");
+    assert_eq!(details["rubric_version"], 1);
+    assert_eq!(details["answers"], shop);
+    assert_eq!(
+        (details["recommended"].clone(), details["chosen"].clone()),
+        (json!("server"), json!("server"))
+    );
+    assert_eq!(details["web_kind"], "server");
+    assert_eq!(details["backend"], "rust-actix");
+    assert_eq!(
+        details["template_commit"],
+        shipsure_api::projects::template_commit()
+    );
 }

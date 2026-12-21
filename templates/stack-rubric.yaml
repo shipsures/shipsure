@@ -1,0 +1,83 @@
+# Rules for recommending an app's stack at project creation (decision 0005,
+# plan section 4 "How the stack is chosen"). Rules, not a prompt: the same
+# answers always give the same recommendation. Protected (CODEOWNERS,
+# TM-053); every project records the version it was recommended with.
+#
+# Change it only with a new version number, and keep the evaluation
+# suite's recommendation cases (M1.9) in step with `cases` below.
+version: 1
+
+# The menu has one backend today; the page says so instead of offering a
+# choice (decision 0005, "Honest limits").
+backend:
+  id: rust-actix
+  note:
+    sv: "Alla appar får just nu samma beprövade grund: en snabb och säker server med en egen databas."
+    en: "Every app currently gets the same proven foundation: a fast, secure server with its own database."
+
+# At most three questions, in plain language, answered yes, no or "not
+# sure". A question with `ask_if` is asked only when that answer was given.
+questions:
+  - id: public_pages
+    text:
+      sv: "Ska personer som inte är inloggade kunna se sidor i appen, till exempel en butik, en meny eller en informationssida?"
+      en: "Should people who are not signed in be able to see pages in the app, such as a shop, a menu or an information page?"
+  - id: findable
+    ask_if: { public_pages: "yes" }
+    text:
+      sv: "Är det viktigt att de sidorna hittas på Google, ser bra ut när de delas som länk och laddas snabbt för nya besökare?"
+      en: "Is it important that those pages are found on Google, look good when shared as a link and load quickly for new visitors?"
+
+options:
+  static:
+    web_kind: static
+    name:
+      sv: "Webbapp för inloggade användare"
+      en: "Web app for signed-in users"
+    detail: "React, built to static files"
+    # Static files from storage and the CDN: within the free allowance at
+    # small volumes.
+    extra_monthly_cost_usd: 0
+  server:
+    web_kind: server
+    name:
+      sv: "Webbapp med sidor som visas direkt för alla"
+      en: "Web app with pages that show instantly for everyone"
+    detail: "Next.js with server rendering"
+    # Its own container: 0.25 vCPU and 0.5 GB on Fargate (ARM) in
+    # eu-north-1, 730 hours. AWS Price List, 2026-12-21: USD 0.0356 per
+    # vCPU-hour and USD 0.00392 per GB-hour, so about USD 7.93.
+    extra_monthly_cost_usd: 8
+
+# Checked in order; the first rule whose answers all match wins. The last
+# rule must match everything: static when the answers do not settle it,
+# because it costs less and exposes less.
+rules:
+  - when: { public_pages: "yes", findable: "yes" }
+    recommend: server
+    reason:
+      sv: "Dina öppna sidor behöver hittas och visas snabbt för nya besökare, och det klarar en app med sidor som byggs direkt på servern bäst."
+      en: "Your public pages need to be found and to show quickly for new visitors, which an app that builds its pages on the server does best."
+  - when: { public_pages: "no" }
+    recommend: static
+    reason:
+      sv: "Appen används av inloggade personer, så den enklare varianten räcker, kostar mindre och har färre delar som kan gå sönder."
+      en: "The app is used by people who are signed in, so the simpler kind is enough, costs less and has fewer parts that can break."
+  - when: {}
+    recommend: static
+    reason:
+      sv: "Den enklare varianten räcker för det du beskriver och kostar mindre. Den kan bytas senare om behoven ändras."
+      en: "The simpler kind is enough for what you describe and costs less. It can be changed later if your needs change."
+
+# Expected recommendations; the tests check every one, and the evaluation
+# suite (M1.9) uses the same cases.
+cases:
+  - { answers: { public_pages: "yes", findable: "yes" }, recommend: server, example: "a webshop" }
+  - {
+      answers: { public_pages: "yes", findable: "no" },
+      recommend: static,
+      example: "a booking page shared only with members",
+    }
+  - { answers: { public_pages: "yes", findable: "unsure" }, recommend: static, example: "unsure" }
+  - { answers: { public_pages: "no" }, recommend: static, example: "an internal tool" }
+  - { answers: { public_pages: "unsure" }, recommend: static, example: "undecided" }

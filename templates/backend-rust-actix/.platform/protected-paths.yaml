@@ -1,0 +1,20 @@
+# Paths whose changes are always critical (T2) in the safety gate: the
+# agent may propose a change, but it ships only after a named reviewer
+# signs off on the exact commit (docs/plan/07, "Protected paths").
+version: 1
+always:
+  - backend/src/modules/
+  - backend/migrations/
+  - platform.yaml
+  - Dockerfile
+  - .platform/
+  - AGENTS.md
+# Added when the frontend is Next.js (web.kind: server).
+when_web_kind_server:
+  - frontend/Dockerfile
+  - frontend/next.config.*
+  - frontend/middleware.*
+  - frontend/proxy.*
+  - "frontend/**/route.*"
+  - "frontend/**/actions.*"
+  - frontend/lib/session.*

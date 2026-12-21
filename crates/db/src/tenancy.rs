@@ -281,6 +281,21 @@ pub async fn create_project(
     workspace: &WorkspaceId,
     project: &NewProject,
 ) -> Result<ProjectId, DbError> {
+    create_project_with(pool, actor, workspace, project, &serde_json::json!({})).await
+}
+
+/// As [`create_project`], adding `extra` (ids and codes only) to the audit
+/// event's details, for example the stack recommendation (M1.4).
+///
+/// # Errors
+/// [`DbError::Database`] if a statement fails, including a duplicate slug.
+pub async fn create_project_with(
+    pool: &PgPool,
+    actor: &UserId,
+    workspace: &WorkspaceId,
+    project: &NewProject,
+    extra: &Value,
+) -> Result<ProjectId, DbError> {
     let id: ProjectId = new_id();
     let mut tx = begin(pool, &Scope::member(actor, workspace)).await?;
     sqlx::query!(
@@ -302,7 +317,16 @@ pub async fn create_project(
         actor.as_str(),
         "project.created",
         id.as_str(),
-        &serde_json::json!({ "backend": project.backend, "web_kind": project.web_kind }),
+        &{
+            let mut details =
+                serde_json::json!({ "backend": project.backend, "web_kind": project.web_kind });
+            if let (Some(map), Some(more)) = (details.as_object_mut(), extra.as_object()) {
+                for (k, v) in more {
+                    map.entry(k.clone()).or_insert_with(|| v.clone());
+                }
+            }
+            details
+        },
     )
     .await?;
     tx.commit().await.map_err(DbError::Database)?;

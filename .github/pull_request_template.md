@@ -27,3 +27,4 @@
 - [ ] Deploy pipeline or CI
 - [ ] Safety gate
 - [ ] IAM or network rules
+- [ ] App templates or the platform SDK

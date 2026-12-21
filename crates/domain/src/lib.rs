@@ -6,6 +6,7 @@ pub mod ids;
 pub mod permission;
 pub mod role;
 pub mod session;
+pub mod stack;
 
 pub use permission::{Access, Permission};
 pub use role::Role;

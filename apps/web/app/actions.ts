@@ -7,7 +7,16 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { CreatedInvitation, type RoleName, TesterInvited, Workspace, callApi } from "@/lib/api";
+import {
+  type AnswerValue,
+  CreatedInvitation,
+  Project,
+  RecommendationView,
+  type RoleName,
+  TesterInvited,
+  Workspace,
+  callApi,
+} from "@/lib/api";
 import { type MessageKey, t } from "@/lib/i18n";
 import { requestContext } from "@/lib/request";
 
@@ -156,5 +165,68 @@ export async function inviteTester(_: FormState, form: FormData): Promise<FormSt
   return {
     ok: false,
     message: t(ctx.locale, refusal(result.status, { 400: "invalidEmail", 403: "adminRefused" })),
+  };
+}
+
+const ANSWER_VALUES = new Set(["yes", "no", "unsure"]);
+
+/** Only well-formed answers; the API checks them against the rubric. */
+function cleanAnswers(answers: Record<string, string>): Record<string, AnswerValue> | null {
+  const entries = Object.entries(answers);
+  if (entries.length > 3) return null;
+  for (const [k, v] of entries) {
+    if (!/^[a-z_]{1,64}$/.test(k) || !ANSWER_VALUES.has(v)) return null;
+  }
+  return answers as Record<string, AnswerValue>;
+}
+
+export type RecommendResult =
+  { kind: "ok"; recommendation: RecommendationView } | { kind: "failed"; message: string };
+
+export async function recommendStack(answers: Record<string, string>): Promise<RecommendResult> {
+  const ctx = await requestContext();
+  const clean = cleanAnswers(answers);
+  if (!clean) return { kind: "failed", message: t(ctx.locale, "answerAll") };
+  const result = await callApi(ctx.apiBase, "/v1/stack/recommendation", {
+    sessionId: ctx.sessionId,
+    method: "POST",
+    body: { answers: clean },
+    origin: ctx.origin,
+    schema: RecommendationView,
+  });
+  if (result.kind === "ok") return { kind: "ok", recommendation: result.data };
+  if (result.kind === "signed-out") return { kind: "failed", message: t(ctx.locale, "signedOut") };
+  if (result.kind === "unavailable")
+    return { kind: "failed", message: t(ctx.locale, "unavailable") };
+  return { kind: "failed", message: t(ctx.locale, refusal(result.status, { 400: "answerAll" })) };
+}
+
+export async function createProject(
+  workspace: string,
+  name: string,
+  answers: Record<string, string>,
+  choice: "recommended" | "alternative",
+): Promise<{ ok: false; message: string } | undefined> {
+  const ctx = await requestContext();
+  const clean = cleanAnswers(answers);
+  if (!ID.test(workspace) || !clean || (choice !== "recommended" && choice !== "alternative")) {
+    return { ok: false, message: t(ctx.locale, "notAllowed") };
+  }
+  const result = await callApi(ctx.apiBase, `/v1/workspaces/${workspace}/projects`, {
+    sessionId: ctx.sessionId,
+    method: "POST",
+    body: { name: name.trim(), answers: clean, choice },
+    origin: ctx.origin,
+    schema: Project,
+  });
+  if (result.kind === "ok") {
+    revalidatePath(`/workspaces/${workspace}`);
+    return undefined;
+  }
+  if (result.kind === "signed-out") return { ok: false, message: t(ctx.locale, "signedOut") };
+  if (result.kind === "unavailable") return { ok: false, message: t(ctx.locale, "unavailable") };
+  return {
+    ok: false,
+    message: t(ctx.locale, refusal(result.status, { 400: "invalidName", 409: "projectExists" })),
   };
 }

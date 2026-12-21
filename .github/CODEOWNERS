@@ -34,6 +34,10 @@
 /mise.toml                       @SvenSjoqvist
 /mise.lock                       @SvenSjoqvist
 /rust-toolchain.toml             @SvenSjoqvist
+# App templates and the platform SDK: every customer app starts from them
+# (TM-053, M1.3)
+/templates/                      @SvenSjoqvist
+/packages/sdk-rust/              @SvenSjoqvist
 # Rules for agents and decisions
 /AGENTS.md                       @SvenSjoqvist
 /docs/decisions/                 @SvenSjoqvist

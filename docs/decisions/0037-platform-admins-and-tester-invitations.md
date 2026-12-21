@@ -1,6 +1,6 @@
 # 0037. Platform admins with an authenticator app invite testers (M1.2)
 
-- Status: Proposed (accepted when the owner merges the pull request that adds this note)
+- Status: Accepted (PR #59, merged by the owner 2026-12-21)
 - Date: 2026-12-21
 - Deciders: owner
 - Amends: `docs/plan/16-platform-data-model-and-api.md` (a `platform_audit_events` table); the runtime boundary and the API task role (IAM)

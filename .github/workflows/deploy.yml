@@ -111,7 +111,7 @@ jobs:
       - name: Build images
         run: |
           for service in api worker web collector; do
-            docker build --target "$service" -t "shipsure-${service}:build" .
+            docker build --build-arg SHIPSURE_COMMIT="$GITHUB_SHA" --target "$service" -t "shipsure-${service}:build" .
           done
       - name: Fetch vulnerability database
         run: |

@@ -113,3 +113,51 @@ export async function callApi<T = null>(
     return { kind: "unavailable" };
   }
 }
+
+// --- Projects and the stack recommendation (M1.4) ---------------------------
+
+const Text = z.object({ sv: z.string().max(500), en: z.string().max(500) });
+const AnswerValue = z.enum(["yes", "no", "unsure"]);
+export type AnswerValue = z.infer<typeof AnswerValue>;
+
+export const RubricView = z.object({
+  version: z.number().int().positive(),
+  backend: z.object({ id: z.string().max(64), note: Text }),
+  questions: z
+    .array(
+      z.object({
+        id: z.string().max(64),
+        ask_if: z.record(z.string(), AnswerValue).optional(),
+        text: Text,
+      }),
+    )
+    .max(3),
+  options: z.record(
+    z.string(),
+    z.object({
+      web_kind: z.enum(["static", "server"]),
+      name: Text,
+      detail: z.string().max(200),
+      extra_monthly_cost_usd: z.number().int().nonnegative(),
+    }),
+  ),
+});
+export type RubricView = z.infer<typeof RubricView>;
+
+export const RecommendationView = z.object({
+  rubric_version: z.number().int(),
+  recommended: z.string().max(64),
+  alternative: z.string().max(64),
+  reason: Text,
+  monthly_cost_difference_usd: z.number().int(),
+});
+export type RecommendationView = z.infer<typeof RecommendationView>;
+
+export const Project = z.object({
+  id: Id,
+  name: z.string().max(100),
+  slug: z.string().max(40),
+  web_kind: z.enum(["static", "server"]),
+});
+export type Project = z.infer<typeof Project>;
+export const ProjectPage = z.object({ items: z.array(Project), next: z.string().nullish() });
