@@ -117,3 +117,5 @@ Source: `docs/plan/19-build-roadmap.md` Phase 0 gate, as amended by decision 002
 ## Owner approval
 
 <!-- The owner writes "Phase 0 approved" here. The agent never writes this line. -->
+
+Phase 0 approved — 2026-12-21
