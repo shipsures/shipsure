@@ -127,6 +127,27 @@ resource "aws_iam_role_policy" "worker" {
   policy = data.aws_iam_policy_document.worker.json
 }
 
+# The API asks the user pool whether a caller is a platform admin with an
+# authenticator app, and creates tester accounts for admins (decision 0037).
+# Exactly these three actions, on this environment's pool only.
+data "aws_iam_policy_document" "api" {
+  statement {
+    sid = "TesterAccounts"
+    actions = [
+      "cognito-idp:AdminCreateUser",
+      "cognito-idp:AdminGetUser",
+      "cognito-idp:AdminListGroupsForUser",
+    ]
+    resources = ["arn:${local.partition}:cognito-idp:${local.region}:${local.account}:userpool/${var.base.user_pool_id}"]
+  }
+}
+
+resource "aws_iam_role_policy" "api" {
+  name   = "tester-accounts"
+  role   = aws_iam_role.task["api"].id
+  policy = data.aws_iam_policy_document.api.json
+}
+
 # Traces and metrics, signed by the collector sidecar with the task role
 # (decision 0031). X-Ray writes have no resource-level permissions; the
 # CloudWatch OTLP endpoint checks PutMetricData against its dataset.

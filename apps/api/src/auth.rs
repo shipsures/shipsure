@@ -271,9 +271,46 @@ impl TokenValidator {
     }
 }
 
+/// The user pool id from a Cognito issuer URL
+/// (`https://cognito-idp.<region>.amazonaws.com/<pool id>`).
+#[must_use]
+pub fn user_pool_id(issuer: &str) -> Option<&str> {
+    let rest = issuer.strip_prefix("https://cognito-idp.")?;
+    let (_, id) = rest.split_once(".amazonaws.com/")?;
+    let (region, suffix) = id.split_once('_')?;
+    let ok = !region.is_empty()
+        && !suffix.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    ok.then_some(id)
+}
+
 /// Compare secrets without leaking where they differ through timing.
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     aws_lc_rs::constant_time::verify_slices_are_equal(a, b).is_ok()
+}
+
+#[cfg(test)]
+mod pool_id_tests {
+    use super::user_pool_id;
+
+    #[test]
+    fn takes_the_pool_id_from_the_issuer() {
+        assert_eq!(
+            user_pool_id("https://cognito-idp.eu-north-1.amazonaws.com/eu-north-1_AbC123"),
+            Some("eu-north-1_AbC123")
+        );
+        for bad in [
+            "http://cognito-idp.eu-north-1.amazonaws.com/eu-north-1_A",
+            "https://cognito-idp.eu-north-1.amazonaws.com/",
+            "https://cognito-idp.eu-north-1.amazonaws.com/nounderscore",
+            "https://cognito-idp.eu-north-1.amazonaws.com/eu-north-1_A/x",
+            "https://example.com/eu-north-1_A",
+        ] {
+            assert_eq!(user_pool_id(bad), None, "{bad}");
+        }
+    }
 }
 
 #[cfg(test)]

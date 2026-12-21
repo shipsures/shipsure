@@ -2,6 +2,7 @@
 //! domain, map the result (docs/BRIEF.md §4).
 #![forbid(unsafe_code)]
 
+pub mod admin;
 pub mod auth;
 pub mod health;
 pub mod me;
@@ -27,7 +28,7 @@ use shipsure_db::PgPool;
 use shipsure_domain::session;
 
 /// Shared state for handlers.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AppState {
     /// Database pool (connects lazily).
     pub db: PgPool,
@@ -37,6 +38,16 @@ pub struct AppState {
     pub oidc: Arc<oidc::OidcClient>,
     /// Per-route request counts, shared by every worker (TM-013).
     pub limiter: Arc<ratelimit::Limiter>,
+    /// The user directory: admin status and tester accounts.
+    pub directory: Arc<dyn shipsure_providers::Directory>,
+}
+
+impl std::fmt::Debug for AppState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppState")
+            .field("auth", &self.auth)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Longest accepted `Authorization` header value.

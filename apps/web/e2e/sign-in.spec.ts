@@ -1,29 +1,13 @@
 // Sign-in through Cognito's managed login and back, against a deployed
 // environment. Proves the browser holds only the HttpOnly session cookie:
 // no token in page scripts' reach (docs/BRIEF.md §5 AuthN, decision 0027).
-import { type Page, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import { required, signInAtCognito } from "./helpers";
 
 const SESSION_COOKIE = "__Host-shipsure_session";
 // A JWT: three base64url parts, the first starting with `{"` encoded.
 const TOKEN_LIKE = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/;
-
-function required(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is not set`);
-  return value;
-}
-
-async function signInAtCognito(page: Page, email: string, password: string) {
-  await page.waitForURL(/amazoncognito\.com/);
-  await page.getByRole("textbox", { name: /email/i }).fill(email);
-  const passwordBox = page.getByLabel(/^password/i);
-  // Managed login may ask for the email first and the password next.
-  if (!(await passwordBox.isVisible())) {
-    await page.getByRole("button", { name: /^(next|continue)$/i }).click();
-  }
-  await passwordBox.fill(password);
-  await passwordBox.press("Enter");
-}
 
 test("sign in and out; no token ever reaches page scripts", async ({ page, context, baseURL }) => {
   const origin = new URL(required("E2E_BASE_URL")).origin;

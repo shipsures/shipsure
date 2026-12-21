@@ -26,8 +26,8 @@ use shipsure_domain::{
 };
 
 use crate::{
-    AppState, auth::Caller, health, me, openapi, problem::ApiError, ratelimit::Limit, signin,
-    workspaces,
+    AppState, admin, auth::Caller, health, me, openapi, problem::ApiError, ratelimit::Limit,
+    signin, workspaces,
 };
 
 /// What the gate found for a route that names a workspace: the caller's
@@ -183,6 +183,13 @@ fn workspace_routes() -> Vec<RouteSpec> {
             limit: Limit::signed_in(10),
             register: |r| r.to(workspaces::accept),
         },
+        RouteSpec {
+            method: Method::POST,
+            path: "/v1/admin/testers",
+            permission: Permission::Admin,
+            limit: Limit::signed_in(30),
+            register: |r| r.to(admin::invite_tester),
+        },
     ]
 }
 
@@ -246,8 +253,22 @@ async fn gate(
     }
     let mut access = Access {
         authenticated: caller.is_some(),
-        role: None,
+        ..Access::default()
     };
+    if permission.needs_admin_status()
+        && let Some(caller) = &caller
+    {
+        match state.directory.admin_status(&caller.subject).await {
+            Ok(status) => {
+                access.admin = status.admin;
+                access.mfa = status.mfa;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "admin status lookup failed");
+                return Ok(refuse(req, &ApiError::Unavailable));
+            }
+        }
+    }
     if permission.needs_role()
         && let Some(caller) = &caller
     {

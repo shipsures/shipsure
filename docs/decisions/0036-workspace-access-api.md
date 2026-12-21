@@ -1,6 +1,6 @@
 # 0036. Workspace access: route roles, invitations, limits and idempotency (M1.2)
 
-- Status: Proposed (accepted when the owner merges the pull request that adds this note)
+- Status: Accepted (PR #58, merged by the owner 2026-12-21)
 - Date: 2026-12-21
 - Deciders: owner
 - Amends: `docs/plan/16-platform-data-model-and-api.md` (two `workspaces` columns), `docs/phases/phase-1-plan.md` M1.2 (split into two pull requests)

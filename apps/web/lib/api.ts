@@ -35,3 +35,81 @@ export async function fetchMe(
     return { kind: "unavailable" };
   }
 }
+
+// --- Workspaces, members, invitations and admin (M1.2) ----------------------
+
+const Id = z.string().min(1).max(64);
+const RoleName = z.enum(["owner", "editor", "viewer"]);
+export type RoleName = z.infer<typeof RoleName>;
+
+export const Workspace = z.object({ id: Id, name: z.string().min(1).max(100), role: RoleName });
+export type Workspace = z.infer<typeof Workspace>;
+export const WorkspacePage = z.object({ items: z.array(Workspace), next: z.string().nullish() });
+export const Member = z.object({ user_id: Id, email: z.string().max(320), role: RoleName });
+export type Member = z.infer<typeof Member>;
+export const MemberPage = z.object({ items: z.array(Member), next: z.string().nullish() });
+export const CreatedInvitation = z.object({
+  id: Id,
+  token: z.string().min(16).max(128),
+  expires_at: z.string().max(40),
+});
+export const TesterInvited = z.object({ status: z.enum(["invited", "already_exists"]) });
+
+/** What an API call came to. `refused` carries the status (400, 403, 404, 409, 429). */
+export type ApiResult<T> =
+  | { kind: "ok"; status: number; data: T }
+  | { kind: "signed-out" }
+  | { kind: "refused"; status: number }
+  | { kind: "unavailable" };
+
+export type CallOptions<T> = {
+  /** The browser's session id; without it the call is not made. */
+  sessionId: string | undefined;
+  method?: "GET" | "POST" | "PUT" | "DELETE" | undefined;
+  body?: unknown;
+  /**
+   * The browser request's own `Origin` header, passed on for changes. The
+   * API checks it against the platform's origin (CSRF), so the web app
+   * never vouches for a request itself.
+   */
+  origin?: string | null | undefined;
+  idempotencyKey?: string | undefined;
+  schema?: z.ZodType<T> | undefined;
+};
+
+/** Call the API on the browser's behalf with only its session cookie. */
+export async function callApi<T = null>(
+  apiBase: string,
+  path: string,
+  options: CallOptions<T>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ApiResult<T>> {
+  if (!options.sessionId) return { kind: "signed-out" };
+  const headers: Record<string, string> = {
+    cookie: `${SESSION_COOKIE}=${options.sessionId}`,
+    accept: "application/json",
+  };
+  if (options.body !== undefined) headers["content-type"] = "application/json";
+  if (options.origin) headers.origin = options.origin;
+  if (options.idempotencyKey) headers["idempotency-key"] = options.idempotencyKey;
+  try {
+    const response = await fetchImpl(`${apiBase}${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      body: options.body === undefined ? null : JSON.stringify(options.body),
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (response.status === 401) return { kind: "signed-out" };
+    if (response.status >= 500) return { kind: "unavailable" };
+    if (!response.ok) return { kind: "refused", status: response.status };
+    if (!options.schema) return { kind: "ok", status: response.status, data: null as T };
+    const parsed = options.schema.safeParse(await response.json());
+    return parsed.success
+      ? { kind: "ok", status: response.status, data: parsed.data }
+      : { kind: "unavailable" };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}

@@ -4,6 +4,8 @@
 //! (docs/plan/06-cloud-provider-layer.md) is added in Phase 1.
 #![forbid(unsafe_code)]
 
+pub mod directory;
 pub mod queue;
 
+pub use directory::{AdminStatus, Directory, DirectoryError, Invited};
 pub use queue::{Queue, QueueError, QueueMessage};

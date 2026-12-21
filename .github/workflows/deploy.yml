@@ -264,7 +264,7 @@ jobs:
       - name: Create the test user
         id: user
         run: bash ../../../scripts/e2e-user.sh create "$(jq -r .user_pool_id.value outputs.json)"
-      - name: Sign-in test (Playwright)
+      - name: Browser tests (Playwright)
         run: |
           export E2E_BASE_URL="$(jq -r .public_url.value outputs.json)"
           pnpm --filter @shipsure/web e2e

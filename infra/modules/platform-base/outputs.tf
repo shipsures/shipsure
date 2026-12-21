@@ -37,3 +37,8 @@ output "image_repository_urls" {
   description = "ECR repository URLs by service (dev only)."
   value       = { for k, r in aws_ecr_repository.service : k => r.repository_url }
 }
+
+output "admin_setup_client_id" {
+  description = "App client for scripts/admin-mfa.sh (owner only; cannot call the API)."
+  value       = aws_cognito_user_pool_client.admin_setup.id
+}

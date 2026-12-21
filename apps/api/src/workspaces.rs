@@ -337,7 +337,7 @@ pub struct CreatedInvitation {
 
 /// Whether `email` looks like a deliverable address. Deliberately loose: the
 /// identity provider verifies addresses; this only refuses obvious garbage.
-fn plausible_email(email: &str) -> bool {
+pub(crate) fn plausible_email(email: &str) -> bool {
     let Some((local, domain)) = email.split_once('@') else {
         return false;
     };

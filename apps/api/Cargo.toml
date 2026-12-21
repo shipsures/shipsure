@@ -18,6 +18,8 @@ serde_json = { workspace = true }
 shipsure-db = { workspace = true }
 shipsure-domain = { workspace = true }
 shipsure-telemetry = { workspace = true }
+shipsure-providers = { workspace = true }
+shipsure-providers-aws = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
@@ -32,6 +34,7 @@ url = { workspace = true }
 [dev-dependencies]
 actix-http = "=3.23.2" # the request type in test helpers; same version as actix-web uses
 shipsure-db = { workspace = true, features = ["testing"] }
+shipsure-providers = { workspace = true, features = ["testing"] }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 

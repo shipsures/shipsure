@@ -1,0 +1,136 @@
+// One workspace: its members, and for owners, inviting, changing roles and
+// removing. The API decides what the caller may see and do; this page only
+// hides controls the caller's role cannot use.
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { MemberPage, Workspace, callApi } from "@/lib/api";
+import { t } from "@/lib/i18n";
+import { requestContext } from "@/lib/request";
+
+import { ActionForm, input } from "../../action-form";
+import { changeMember, invite } from "../../actions";
+import { ROLE_NAMES, roleLabel } from "../../roles";
+
+export const dynamic = "force-dynamic";
+
+const WORKSPACE_ID = /^ws_[0-7][0-9a-hjkmnp-tv-z]{25}$/;
+
+export default async function WorkspacePageView({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!WORKSPACE_ID.test(id)) notFound();
+  const ctx = await requestContext();
+  const { locale } = ctx;
+  const [workspace, members] = await Promise.all([
+    callApi(ctx.apiBase, `/v1/workspaces/${id}`, { sessionId: ctx.sessionId, schema: Workspace }),
+    callApi(ctx.apiBase, `/v1/workspaces/${id}/members?limit=100`, {
+      sessionId: ctx.sessionId,
+      schema: MemberPage,
+    }),
+  ]);
+
+  const back = (
+    <Link href="/" className="w-fit underline">
+      {t(locale, "back")}
+    </Link>
+  );
+  if (workspace.kind !== "ok") {
+    const key =
+      workspace.kind === "signed-out"
+        ? "signedOut"
+        : workspace.kind === "unavailable"
+          ? "unavailable"
+          : "noWorkspaceAccess";
+    return (
+      <main className="mx-auto flex max-w-xl flex-col gap-6 p-8">
+        <p role="alert">{t(locale, key)}</p>
+        {back}
+      </main>
+    );
+  }
+  const owner = workspace.data.role === "owner";
+
+  return (
+    <main className="mx-auto flex max-w-xl flex-col gap-6 p-8">
+      {back}
+      <h1 className="text-2xl font-semibold">{workspace.data.name}</h1>
+      <p>{t(locale, "yourRole", { role: roleLabel(locale, workspace.data.role) })}</p>
+
+      <section aria-labelledby="members" className="flex flex-col gap-3">
+        <h2 id="members" className="text-xl font-semibold">
+          {t(locale, "membersTitle")}
+        </h2>
+        {members.kind === "ok" ? (
+          <ul className="flex flex-col gap-4">
+            {members.data.items.map((m) => (
+              <li key={m.user_id} className="flex flex-col gap-2">
+                <span>
+                  {m.email} — {roleLabel(locale, m.role)}
+                </span>
+                {owner && (
+                  <ActionForm
+                    action={changeMember}
+                    submitLabel={t(locale, "changeRole")}
+                    className="flex flex-wrap items-end gap-2"
+                  >
+                    <input type="hidden" name="workspace" value={id} />
+                    <input type="hidden" name="member" value={m.user_id} />
+                    <label className="flex flex-col gap-1">
+                      <span>{t(locale, "role")}</span>
+                      <select name="role" defaultValue={m.role} className={input}>
+                        {ROLE_NAMES.map((r) => (
+                          <option key={r} value={r}>
+                            {roleLabel(locale, r)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button
+                      type="submit"
+                      name="intent"
+                      value="remove"
+                      className="rounded border border-red-800 px-4 py-2 text-red-800 focus-visible:outline-2 focus-visible:outline-offset-2"
+                    >
+                      {t(locale, "remove")}
+                    </button>
+                  </ActionForm>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p role="alert">{t(locale, "unavailable")}</p>
+        )}
+      </section>
+
+      {owner && (
+        <section aria-labelledby="invite" className="flex flex-col gap-3">
+          <h2 id="invite" className="text-xl font-semibold">
+            {t(locale, "inviteTitle")}
+          </h2>
+          <ActionForm
+            action={invite}
+            submitLabel={t(locale, "invite")}
+            linkLabel={t(locale, "acceptTitle")}
+          >
+            <input type="hidden" name="workspace" value={id} />
+            <label className="flex flex-col gap-1">
+              <span>{t(locale, "email")}</span>
+              <input name="email" type="email" required maxLength={320} className={input} />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span>{t(locale, "role")}</span>
+              <select name="role" defaultValue="editor" className={input}>
+                {ROLE_NAMES.map((r) => (
+                  <option key={r} value={r}>
+                    {roleLabel(locale, r)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </ActionForm>
+        </section>
+      )}
+    </main>
+  );
+}

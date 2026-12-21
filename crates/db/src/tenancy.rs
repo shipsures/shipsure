@@ -343,3 +343,32 @@ pub async fn list_projects(pool: &PgPool, scope: &Scope) -> Result<Vec<ProjectSu
         })
         .collect()
 }
+
+/// Append a platform admin action to the platform audit log. `actor` is
+/// the admin's sign-in subject, `subject` the account or item acted on;
+/// `details` holds ids and codes only.
+///
+/// # Errors
+/// [`DbError::Database`] if the insert fails.
+pub async fn record_platform_audit(
+    pool: &PgPool,
+    actor: &str,
+    action: &str,
+    subject: &str,
+    details: &Value,
+) -> Result<AuditEventId, DbError> {
+    let id: AuditEventId = new_id();
+    sqlx::query!(
+        "INSERT INTO platform_audit_events (id, actor, action, subject, details)
+         VALUES ($1, $2, $3, $4, $5)",
+        id.as_str(),
+        actor,
+        action,
+        subject,
+        details
+    )
+    .execute(pool)
+    .await
+    .map_err(DbError::Database)?;
+    Ok(id)
+}

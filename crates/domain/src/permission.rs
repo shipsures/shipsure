@@ -21,6 +21,9 @@ pub enum Permission {
     /// 16, "Roles"; TM-050). Anyone else gets the same refusal, whether or
     /// not the workspace exists.
     Workspace(Role),
+    /// Served only to a platform admin who has a second factor set up (plan
+    /// section 16 "Platform admin"; M1.2). An admin without one is refused.
+    Admin,
 }
 
 /// What is known about a caller when a route's permission is checked.
@@ -30,6 +33,10 @@ pub struct Access {
     pub authenticated: bool,
     /// The caller's role in the route's workspace, if they are a member.
     pub role: Option<Role>,
+    /// The caller is a platform admin.
+    pub admin: bool,
+    /// The caller has a second factor set up.
+    pub mfa: bool,
 }
 
 impl Permission {
@@ -42,7 +49,14 @@ impl Permission {
             Self::Workspace(required) => {
                 access.authenticated && access.role.is_some_and(|role| role.includes(required))
             }
+            Self::Admin => access.authenticated && access.admin && access.mfa,
         }
+    }
+
+    /// Whether checking this permission needs the caller's admin status.
+    #[must_use]
+    pub const fn needs_admin_status(self) -> bool {
+        matches!(self, Self::Admin)
     }
 
     /// Whether checking this permission needs the caller's workspace role.
@@ -69,7 +83,7 @@ mod tests {
         assert!(Permission::Public.allows(Access::default()));
         assert!(Permission::Public.allows(Access {
             authenticated: true,
-            role: None
+            ..Access::default()
         }));
     }
 
@@ -78,7 +92,7 @@ mod tests {
         assert!(!Permission::Authenticated.allows(Access::default()));
         assert!(Permission::Authenticated.allows(Access {
             authenticated: true,
-            role: None
+            ..Access::default()
         }));
     }
 
@@ -91,6 +105,7 @@ mod tests {
                 let signed_in = Access {
                     authenticated: true,
                     role,
+                    ..Access::default()
                 };
                 assert_eq!(
                     permission.allows(signed_in),
@@ -100,11 +115,36 @@ mod tests {
                 // A role without authentication never counts.
                 assert!(!permission.allows(Access {
                     authenticated: false,
-                    role
+                    role,
+                    ..Access::default()
                 }));
             }
         }
         assert!(!Permission::Public.needs_role());
         assert!(!Permission::Authenticated.needs_role());
+        assert!(!Permission::Admin.needs_role());
+    }
+
+    #[test]
+    fn admin_needs_the_group_and_a_second_factor() {
+        assert!(Permission::Admin.needs_admin_status());
+        assert!(!Permission::Workspace(Role::Owner).needs_admin_status());
+        for authenticated in [false, true] {
+            for admin in [false, true] {
+                for mfa in [false, true] {
+                    let access = Access {
+                        authenticated,
+                        role: Some(Role::Owner),
+                        admin,
+                        mfa,
+                    };
+                    assert_eq!(
+                        Permission::Admin.allows(access),
+                        authenticated && admin && mfa,
+                        "{access:?}"
+                    );
+                }
+            }
+        }
     }
 }
