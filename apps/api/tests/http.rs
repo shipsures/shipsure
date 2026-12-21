@@ -27,6 +27,7 @@ mod common;
 fn unreachable_db() -> Result<AppState, shipsure_db::DbError> {
     Ok(AppState {
         limiter: std::sync::Arc::default(),
+        github_webhook_secret: None,
         directory: std::sync::Arc::new(
             shipsure_providers::directory::memory::MemoryDirectory::default(),
         ),
@@ -77,6 +78,7 @@ async fn readyz_is_ready_when_the_database_answers() {
     let pg = TestDatabase::start().expect("postgres");
     let state = AppState {
         limiter: std::sync::Arc::default(),
+        github_webhook_secret: None,
         directory: std::sync::Arc::new(
             shipsure_providers::directory::memory::MemoryDirectory::default(),
         ),
@@ -148,6 +150,8 @@ fn every_route_declares_a_permission_and_public_routes_are_few() {
             "/v1/auth/login",
             "/v1/auth/callback",
             "/v1/auth/logout",
+            // GitHub proves itself with the delivery's signature (M1.5).
+            "/v1/webhooks/github",
         ])
     );
 }

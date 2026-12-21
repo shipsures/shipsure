@@ -129,6 +129,7 @@ pub fn oidc(domain: &str) -> Arc<OidcClient> {
 pub fn state(jwks: &JwkSet) -> AppState {
     AppState {
         limiter: std::sync::Arc::default(),
+        github_webhook_secret: None,
         directory: std::sync::Arc::new(
             shipsure_providers::directory::memory::MemoryDirectory::default(),
         ),

@@ -13,6 +13,11 @@ output "migrate_task_definition" {
   value       = aws_ecs_task_definition.this["migrate"].arn
 }
 
+output "github_check_task_definition" {
+  description = "One-off check against the real apps organisation (M1.5)."
+  value       = aws_ecs_task_definition.this["github-check"].arn
+}
+
 output "migrate_network" {
   description = "Subnets and security group for the migration task."
   value = {

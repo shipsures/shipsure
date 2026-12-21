@@ -9,7 +9,11 @@ use std::{env, sync::Arc, time::Duration};
 use actix_web::{App, HttpResponse, HttpServer, web};
 use shipsure_db::{PgPool, PoolConfig, lazy_pool};
 use shipsure_providers_aws::SqsQueue;
-use shipsure_worker::{ThinSliceHandler, consume_once, queue_ping, relay_once};
+use shipsure_worker::{
+    PlatformHandler, consume_once, queue_ping, relay_once,
+    repositories::{self, Repositories},
+    templates::Templates,
+};
 use tokio::sync::watch;
 
 #[derive(Debug, thiserror::Error)]
@@ -30,6 +34,41 @@ enum StartupError {
     Restore(String),
     #[error("unhealthy: {0}")]
     Probe(#[from] shipsure_telemetry::probe::ProbeError),
+    #[error(transparent)]
+    Templates(#[from] shipsure_worker::templates::TemplateError),
+    #[error("GitHub check failed: {0}")]
+    GitHubCheck(String),
+}
+
+/// The GitHub App client, if the owner has stored the App's key
+/// (`GITHUB_APP_SECRET`, read at run time with the task role; never in the
+/// environment). Without it, repository jobs fail and wait for a retry.
+async fn github() -> Option<shipsure_github::GitHub> {
+    let (Ok(secret_id), Ok(org)) = (env::var("GITHUB_APP_SECRET"), env::var("GITHUB_ORG")) else {
+        tracing::warn!("GitHub App not configured");
+        return None;
+    };
+    let secret = match shipsure_providers_aws::secrets::read_secret(&secret_id).await {
+        Ok(s) => s,
+        Err(error) => {
+            tracing::warn!(%error, "GitHub App key not available");
+            return None;
+        }
+    };
+    match shipsure_github::AppCredentials::from_secret(&secret)
+        .and_then(|c| shipsure_github::GitHub::new(&org, c))
+    {
+        Ok(gh) => Some(gh),
+        Err(error) => {
+            tracing::warn!(%error, "GitHub App key not usable");
+            None
+        }
+    }
+}
+
+fn templates() -> Result<Templates, StartupError> {
+    let dir: String = var_or("TEMPLATES_DIR", "/usr/share/shipsure/templates".to_owned())?;
+    Ok(Templates::load(std::path::Path::new(&dir))?)
 }
 
 fn var(name: &'static str) -> Result<String, StartupError> {
@@ -65,8 +104,12 @@ async fn relay_loop(pool: PgPool, queue: Arc<SqsQueue>, mut stop: watch::Receive
     }
 }
 
-async fn consume_loop(pool: PgPool, queue: Arc<SqsQueue>, mut stop: watch::Receiver<bool>) {
-    let handler = ThinSliceHandler;
+async fn consume_loop(
+    pool: PgPool,
+    queue: Arc<SqsQueue>,
+    handler: PlatformHandler,
+    mut stop: watch::Receiver<bool>,
+) {
     let metrics = WorkerMetrics::new(&shipsure_telemetry::metrics::meter());
     while !*stop.borrow() {
         tokio::select! {
@@ -162,12 +205,41 @@ async fn main() -> Result<(), StartupError> {
         );
         return report.verdict().map_err(StartupError::Restore);
     }
+    // `shipsure-worker github-check`: a one-off task the deploy runs (M1.5
+    // acceptance) against the real apps organisation, with the worker's
+    // role, the only one that may read the App key.
+    if env::args().nth(1).as_deref() == Some("github-check") {
+        let gh = github().await.ok_or_else(|| {
+            StartupError::GitHubCheck(
+                "the GitHub App key is not stored; see docs/runbooks/github-app.md".to_owned(),
+            )
+        })?;
+        let run = env::var("CHECK_RUN").unwrap_or_else(|_| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs())
+                .to_string()
+        });
+        let report = repositories::check(&gh, &templates()?, &run)
+            .await
+            .map_err(|e| StartupError::GitHubCheck(e.to_string()))?;
+        tracing::info!(?report, "GitHub check");
+        return if report.passed() {
+            Ok(())
+        } else {
+            Err(StartupError::GitHubCheck(format!("{report:?}")))
+        };
+    }
+    let handler = PlatformHandler {
+        pool: pool.clone(),
+        repositories: Repositories::new(github().await, templates()?),
+    };
     let queue = Arc::new(SqsQueue::from_env(var("QUEUE_URL")?).await);
     let bind: String = var_or("HEALTH_BIND_ADDR", "0.0.0.0:8081".to_owned())?;
 
     let (stop_tx, stop_rx) = watch::channel(false);
     let relay = tokio::spawn(relay_loop(pool.clone(), queue.clone(), stop_rx.clone()));
-    let consume = tokio::spawn(consume_loop(pool.clone(), queue, stop_rx));
+    let consume = tokio::spawn(consume_loop(pool.clone(), queue, handler, stop_rx));
 
     let health_pool = web::Data::new(pool);
     tracing::info!(%bind, "starting");

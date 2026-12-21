@@ -244,6 +244,15 @@ data "aws_iam_policy_document" "deploy" {
     resources = ["*"]
   }
 
+  # The deploy check proves with IAM's policy simulator that only the
+  # worker role can read the GitHub App key (M1.5; TM-048). Read-only, and
+  # only for this environment's runtime roles.
+  statement {
+    sid       = "SimulateRuntimeRoles"
+    actions   = ["iam:SimulatePrincipalPolicy"]
+    resources = [local.runtime_roles_arn]
+  }
+
   statement {
     sid = "CreateRuntimeRolesOnlyWithBoundary"
     actions = [

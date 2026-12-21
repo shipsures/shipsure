@@ -13,6 +13,11 @@ output "migrate_task_definition" {
   value       = module.runtime.migrate_task_definition
 }
 
+output "github_check_task_definition" {
+  description = "One-off check against the real apps organisation (M1.5)."
+  value       = module.runtime.github_check_task_definition
+}
+
 output "migrate_network" {
   description = "Network for the migration task."
   value       = module.runtime.migrate_network

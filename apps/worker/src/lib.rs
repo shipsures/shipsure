@@ -4,7 +4,10 @@
 //! same transaction as its effects.
 #![forbid(unsafe_code)]
 
-use std::time::Duration;
+pub mod repositories;
+pub mod templates;
+
+use std::{future::Future, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use shipsure_db::{DbError, PgPool, outbox};
@@ -88,10 +91,12 @@ pub async fn queue_ping(pool: &PgPool) -> Result<Uuid, WorkerError> {
     Ok(id)
 }
 
-/// Handles one message's effects inside the consumer's transaction.
+/// Handles one message. Runs before the message id is committed as
+/// processed: an error leaves the message for a retry, so a handler's
+/// effects must be safe to repeat.
 pub trait Handler: Send + Sync {
     /// Handle `envelope`. Return an error to retry later.
-    fn handle(&self, envelope: &Envelope) -> Result<(), WorkerError>;
+    fn handle(&self, envelope: &Envelope) -> impl Future<Output = Result<(), WorkerError>> + Send;
 }
 
 /// The thin slice's handler: logs `ping` messages; other topics are errors
@@ -100,13 +105,38 @@ pub trait Handler: Send + Sync {
 pub struct ThinSliceHandler;
 
 impl Handler for ThinSliceHandler {
-    fn handle(&self, envelope: &Envelope) -> Result<(), WorkerError> {
-        match envelope.topic.as_str() {
-            "ping" => {
-                tracing::info!(message_id = %envelope.id, "ping handled");
-                Ok(())
-            }
-            other => Err(WorkerError::Handler(format!("unknown topic {other}"))),
+    async fn handle(&self, envelope: &Envelope) -> Result<(), WorkerError> {
+        ping(envelope)
+    }
+}
+
+fn ping(envelope: &Envelope) -> Result<(), WorkerError> {
+    match envelope.topic.as_str() {
+        "ping" => {
+            tracing::info!(message_id = %envelope.id, "ping handled");
+            Ok(())
+        }
+        other => Err(WorkerError::Handler(format!("unknown topic {other}"))),
+    }
+}
+
+/// The platform's handler: pings, and creating project repositories (M1.5).
+#[derive(Debug, Clone)]
+pub struct PlatformHandler {
+    /// Database pool.
+    pub pool: PgPool,
+    /// Repository creation.
+    pub repositories: repositories::Repositories,
+}
+
+impl Handler for PlatformHandler {
+    async fn handle(&self, envelope: &Envelope) -> Result<(), WorkerError> {
+        if envelope.topic == shipsure_db::tenancy::REPOSITORY_TOPIC {
+            self.repositories
+                .handle(&self.pool, &envelope.payload)
+                .await
+        } else {
+            ping(envelope)
         }
     }
 }
@@ -166,7 +196,7 @@ async fn process(
     if !outbox::record_processed(&mut tx, envelope.id, &envelope.topic).await? {
         return Ok(false);
     }
-    handler.handle(envelope)?;
+    handler.handle(envelope).await?;
     tx.commit().await.map_err(db)?;
     Ok(true)
 }

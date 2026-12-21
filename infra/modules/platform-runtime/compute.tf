@@ -12,7 +12,7 @@ locals {
   partition    = data.aws_partition.current.partition
   role_path    = "/shipsure-runtime/${var.environment}/"
   boundary_arn = "arn:${local.partition}:iam::${local.account}:policy/shipsure-${var.environment}-runtime-boundary"
-  log_groups   = toset(["api", "worker", "web", "migrate"])
+  log_groups   = toset(["api", "worker", "web", "migrate", "github-check"])
   secret_arns  = { for k, s in aws_secretsmanager_secret.this : k => s.arn }
   db_host      = aws_db_instance.this.address
   common_db_env = [
@@ -131,6 +131,16 @@ resource "aws_iam_role_policy" "worker" {
 # authenticator app, and creates tester accounts for admins (decision 0037).
 # Exactly these three actions, on this environment's pool only.
 data "aws_iam_policy_document" "api" {
+  # The API alone reads the webhook secret, at run time (M1.5; TM-014).
+  dynamic "statement" {
+    for_each = contains(keys(var.base.github_secret_arns), "github-webhook") ? [var.base.github_secret_arns["github-webhook"]] : []
+    content {
+      sid       = "GitHubWebhookSecret"
+      actions   = ["secretsmanager:GetSecretValue", "kms:Decrypt"]
+      resources = [statement.value, var.base.kms_key_arn]
+    }
+  }
+
   statement {
     sid = "TesterAccounts"
     actions = [
@@ -140,6 +150,24 @@ data "aws_iam_policy_document" "api" {
     ]
     resources = ["arn:${local.partition}:cognito-idp:${local.region}:${local.account}:userpool/${var.base.user_pool_id}"]
   }
+}
+
+# The worker alone reads the GitHub App key, at run time (M1.5; TM-048).
+data "aws_iam_policy_document" "worker_github" {
+  count = contains(keys(var.base.github_secret_arns), "github-app") ? 1 : 0
+
+  statement {
+    sid       = "GitHubAppKey"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [var.base.github_secret_arns["github-app"]]
+  }
+}
+
+resource "aws_iam_role_policy" "worker_github" {
+  count  = length(data.aws_iam_policy_document.worker_github)
+  name   = "github-app-key"
+  role   = aws_iam_role.task["worker"].id
+  policy = data.aws_iam_policy_document.worker_github[0].json
 }
 
 resource "aws_iam_role_policy" "api" {
@@ -210,6 +238,8 @@ locals {
         { name = "COGNITO_CLIENT_ID", value = aws_cognito_user_pool_client.web.id },
         { name = "COGNITO_DOMAIN", value = var.base.cognito_domain },
         { name = "PUBLIC_ORIGIN", value = local.public_origin },
+        { name = "AWS_REGION", value = local.region },
+        { name = "GITHUB_WEBHOOK_SECRET_ID", value = lookup(var.base.github_secret_arns, "github-webhook", "") },
       ], local.otel_env)
       secrets = [
         { name = "DB_PASSWORD", valueFrom = local.secret_arns["db-app"] },
@@ -226,6 +256,9 @@ locals {
         { name = "DB_USER", value = "shipsure_app" },
         { name = "QUEUE_URL", value = var.base.queue_url },
         { name = "AWS_REGION", value = local.region },
+        { name = "GITHUB_ORG", value = var.github_org },
+        { name = "GITHUB_APP_SECRET", value = lookup(var.base.github_secret_arns, "github-app", "") },
+        { name = "TEMPLATES_DIR", value = "/usr/share/shipsure/templates" },
       ], local.otel_env)
       secrets     = [{ name = "DB_PASSWORD", valueFrom = local.secret_arns["db-app"] }]
       healthCheck = { command = ["/usr/local/bin/shipsure-worker", "healthcheck"], interval = 30, timeout = 5, retries = 3, startPeriod = 10 }
@@ -243,6 +276,21 @@ locals {
       ]
     })
 
+    # The deploy's check against the real apps organisation (M1.5): the
+    # worker image and role, no database.
+    github-check = merge(local.hardening, {
+      name      = "github-check"
+      image     = var.images.worker
+      essential = true
+      command   = ["github-check"]
+      environment = [
+        { name = "AWS_REGION", value = local.region },
+        { name = "GITHUB_ORG", value = var.github_org },
+        { name = "GITHUB_APP_SECRET", value = lookup(var.base.github_secret_arns, "github-app", "") },
+        { name = "TEMPLATES_DIR", value = "/usr/share/shipsure/templates" },
+      ]
+    })
+
     web = merge(local.hardening, {
       name         = "web"
       image        = var.images.web
@@ -257,7 +305,7 @@ locals {
     })
   }
 
-  task_role = { api = "api", worker = "worker", migrate = "worker", web = "web" }
+  task_role = { api = "api", worker = "worker", migrate = "worker", github-check = "worker", web = "web" }
   # Long-running services get the collector sidecar; the one-off migration
   # task does not.
   with_collector = toset(["api", "worker", "web"])

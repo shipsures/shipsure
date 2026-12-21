@@ -22,7 +22,7 @@ Keep this table current; it is the quick reference for every session. Each row c
 | Fact | Value | Source |
 | --- | --- | --- |
 | Product and repository name | **Shipsure**, repository `shipsure`; trademark check open | [0015](docs/decisions/0015-product-name-shipsure.md) |
-| GitHub organisation | `shipsures`; platform repository `shipsures/shipsure` | [0011](docs/decisions/0011-owner-answers-phase-0.md) |
+| GitHub organisation | `shipsures`; platform repository `shipsures/shipsure`. App repositories in `shipsures-apps` (free plan, public for now) via the App `shipsure-platform` | [0011](docs/decisions/0011-owner-answers-phase-0.md), [0040](docs/decisions/0040-app-repositories-on-github.md) |
 | Market | Sweden first; UI, emails and agent conversation in Swedish, English second; GDPR | [0012](docs/decisions/0012-swedish-market-first.md) |
 | AWS region | `eu-north-1` (Stockholm); AgentCore Runtime available there (spike S2, 2026-12-20) | [0014](docs/decisions/0014-region-eu-north-1.md) |
 | AWS account | **One account on the Free plan, no organisation of our own** (demo build, created 2026-12-19 by "Sign up for AWS (new)"; the old organisation was closed 2026-12-19). Owner signs up by `docs/runbooks/aws-bootstrap.md`. Back to an organisation before Phase 2 | [0029](docs/decisions/0029-demo-build-one-free-account.md) |

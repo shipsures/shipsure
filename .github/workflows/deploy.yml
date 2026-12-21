@@ -239,6 +239,10 @@ jobs:
           mask-aws-account-id: true
       - name: Migrate the database
         run: bash ../../../scripts/runtime-migrate.sh outputs.json
+      - name: GitHub App check (M1.5)
+        env:
+          ENVIRONMENT: ${{ inputs.environment || 'staging' }}
+        run: bash ../../../scripts/runtime-github-check.sh outputs.json "$ENVIRONMENT" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Wait for stable services
         run: |
           cluster="$(jq -r .cluster.value outputs.json)"

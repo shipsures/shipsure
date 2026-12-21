@@ -20,6 +20,8 @@ shipsure-domain = { workspace = true }
 shipsure-telemetry = { workspace = true }
 shipsure-providers = { workspace = true }
 shipsure-providers-aws = { workspace = true }
+shipsure-github = { workspace = true }
+uuid = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

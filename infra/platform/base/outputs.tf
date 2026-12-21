@@ -37,3 +37,8 @@ output "image_repository_urls" {
   description = "ECR repositories (dev)."
   value       = module.base.image_repository_urls
 }
+
+output "github_secret_arns" {
+  description = "GitHub App secrets by name (github-app, github-webhook)."
+  value       = module.base.github_secret_arns
+}

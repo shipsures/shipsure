@@ -33,7 +33,15 @@ variable "base" {
     user_pool_id     = string
     user_pool_issuer = string
     cognito_domain   = string
+    # github-app and github-webhook (M1.5); empty before the base layer has them.
+    github_secret_arns = map(string)
   })
+}
+
+variable "github_org" {
+  description = "GitHub organisation that holds the app repositories (decision 0033)."
+  type        = string
+  default     = "shipsures-apps"
 }
 
 variable "db_instance_class" {

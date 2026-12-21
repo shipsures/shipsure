@@ -42,3 +42,8 @@ output "admin_setup_client_id" {
   description = "App client for scripts/admin-mfa.sh (owner only; cannot call the API)."
   value       = aws_cognito_user_pool_client.admin_setup.id
 }
+
+output "github_secret_arns" {
+  description = "GitHub App secrets by name (github-app, github-webhook)."
+  value       = { for k, v in aws_secretsmanager_secret.github : k => v.arn }
+}

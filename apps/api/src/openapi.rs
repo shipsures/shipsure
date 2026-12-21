@@ -8,7 +8,7 @@ use utoipa::{
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
 };
 
-use crate::{admin, health, me, problem, projects, signin, workspaces};
+use crate::{admin, health, me, problem, projects, signin, webhooks, workspaces};
 
 /// Declares the bearer access-token scheme used by authenticated routes.
 struct BearerAuth;
@@ -36,14 +36,14 @@ impl Modify for BearerAuth {
         workspaces::list, workspaces::create, workspaces::get, workspaces::members,
         workspaces::invite, workspaces::set_role, workspaces::remove, workspaces::accept,
         admin::invite_tester, projects::rubric_view, projects::recommend, projects::create,
-        projects::list),
+        projects::list, webhooks::github),
     components(schemas(health::Status, me::Me, problem::Problem,
         workspaces::Workspace, workspaces::WorkspacePage, workspaces::NewWorkspace,
         workspaces::Member, workspaces::MemberPage, workspaces::NewInvitation,
         workspaces::CreatedInvitation, workspaces::RoleChange, workspaces::Acceptance,
         admin::NewTester, admin::TesterInvited, projects::RubricView, projects::Answers,
         projects::RecommendationView, projects::Choice, projects::NewProjectRequest,
-        projects::ProjectView, projects::ProjectPage)),
+        projects::ProjectView, projects::ProjectPage, webhooks::DeliveryResult)),
     modifiers(&BearerAuth),
     tags(
         (name = "health", description = "Liveness and readiness"),
@@ -51,6 +51,7 @@ impl Modify for BearerAuth {
         (name = "identity", description = "The authenticated caller"),
         (name = "workspaces", description = "Workspaces, members and invitations"),
         (name = "projects", description = "Stack recommendation and projects"),
+        (name = "webhooks", description = "Signed deliveries from the platform GitHub App"),
         (name = "admin", description = "Platform administration (admins with a second factor)"),
     ),
 )]

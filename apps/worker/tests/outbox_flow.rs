@@ -47,7 +47,7 @@ mod support {
 
     pub struct FailingHandler;
     impl Handler for FailingHandler {
-        fn handle(&self, _: &Envelope) -> Result<(), WorkerError> {
+        async fn handle(&self, _: &Envelope) -> Result<(), WorkerError> {
             Err(WorkerError::Handler("boom".to_owned()))
         }
     }

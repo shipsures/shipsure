@@ -13,6 +13,7 @@ pub mod projects;
 pub mod ratelimit;
 pub mod routes;
 pub mod signin;
+pub mod webhooks;
 pub mod workspaces;
 
 use std::sync::Arc;
@@ -41,6 +42,8 @@ pub struct AppState {
     pub limiter: Arc<ratelimit::Limiter>,
     /// The user directory: admin status and tester accounts.
     pub directory: Arc<dyn shipsure_providers::Directory>,
+    /// The GitHub App's webhook secret; `None` refuses every delivery.
+    pub github_webhook_secret: Option<Arc<Vec<u8>>>,
 }
 
 impl std::fmt::Debug for AppState {

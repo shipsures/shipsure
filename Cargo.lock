@@ -389,6 +389,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-secretsmanager"
+version = "1.133.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b32b4792f73fc433e1b363fc447bd4030464fbef4123ee82c449f5c20c913da"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-sqs"
 version = "1.126.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2620,6 +2643,7 @@ dependencies = [
  "serde_json",
  "shipsure-db",
  "shipsure-domain",
+ "shipsure-github",
  "shipsure-providers",
  "shipsure-providers-aws",
  "shipsure-telemetry",
@@ -2629,6 +2653,7 @@ dependencies = [
  "tracing-actix-web",
  "url",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -2663,6 +2688,23 @@ name = "shipsure-gate"
 version = "0.0.0"
 
 [[package]]
+name = "shipsure-github"
+version = "0.0.0"
+dependencies = [
+ "actix-web",
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "jsonwebtoken",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "shipsure-manifest"
 version = "0.0.0"
 
@@ -2680,8 +2722,10 @@ version = "0.0.0"
 dependencies = [
  "aws-config",
  "aws-sdk-cognitoidentityprovider",
+ "aws-sdk-secretsmanager",
  "aws-sdk-sqs",
  "shipsure-providers",
+ "thiserror",
  "tokio",
 ]
 
@@ -2703,9 +2747,13 @@ name = "shipsure-worker"
 version = "0.0.0"
 dependencies = [
  "actix-web",
+ "aws-lc-rs",
+ "base64 0.23.1",
  "serde",
  "serde_json",
  "shipsure-db",
+ "shipsure-domain",
+ "shipsure-github",
  "shipsure-providers",
  "shipsure-providers-aws",
  "shipsure-telemetry",
