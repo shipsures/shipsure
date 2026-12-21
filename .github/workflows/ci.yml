@@ -141,23 +141,25 @@ jobs:
         run: |
           backend="$PWD/templates/backend-rust-actix/backend"
           (cd "$backend" && cargo build --locked)
-          for combo in frontend-react-static:5173 frontend-nextjs:3000; do
-            dir="${combo%%:*}"; port="${combo#*:}"
+          # Each combination gets its own backend port: a stopped backend
+          # keeps its port for up to 25 seconds while it shuts down.
+          for combo in frontend-react-static:5173:18080 frontend-nextjs:3000:18081; do
+            IFS=: read -r dir port backend_port <<< "$combo"
             local_dir="$RUNNER_TEMP/local-$dir"
             echo "::group::backend + $dir"
-            (cd "$backend" && APP_ORIGIN="http://localhost:$port" EMAIL_FROM=app@localhost PORT=18080 \
+            (cd "$backend" && APP_ORIGIN="http://localhost:$port" EMAIL_FROM=app@localhost PORT="$backend_port" \
               PLATFORM_LOCAL_DIR="$local_dir" ./target/debug/app > "$RUNNER_TEMP/backend.log" 2>&1 & echo $! > "$RUNNER_TEMP/backend.pid")
             ok=""
             for _ in $(seq 1 30); do
-              if curl -fsS http://127.0.0.1:18080/healthz; then ok=1; echo; break; fi
+              if curl -fsS "http://127.0.0.1:$backend_port/healthz"; then ok=1; echo; break; fi
               sleep 1
             done
             [ -n "$ok" ] || { cat "$RUNNER_TEMP/backend.log"; exit 1; }
             if [ "$dir" = frontend-nextjs ]; then
-              (cd "templates/$dir" && BACKEND_URL=http://127.0.0.1:18080 PORT="$port" HOSTNAME=127.0.0.1 \
+              (cd "templates/$dir" && BACKEND_URL="http://127.0.0.1:$backend_port" PORT="$port" HOSTNAME=127.0.0.1 \
                 node .next/standalone/server.js > "$RUNNER_TEMP/frontend.log" 2>&1 & echo $! > "$RUNNER_TEMP/frontend.pid")
             else
-              (cd "templates/$dir" && BACKEND_URL=http://127.0.0.1:18080 pnpm preview > "$RUNNER_TEMP/frontend.log" 2>&1 & echo $! > "$RUNNER_TEMP/frontend.pid")
+              (cd "templates/$dir" && BACKEND_URL="http://127.0.0.1:$backend_port" pnpm preview > "$RUNNER_TEMP/frontend.log" 2>&1 & echo $! > "$RUNNER_TEMP/frontend.pid")
             fi
             if ! bash scripts/template-smoke.sh "http://localhost:$port" "$local_dir"; then
               cat "$RUNNER_TEMP/frontend.log" "$RUNNER_TEMP/backend.log"
