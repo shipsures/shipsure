@@ -2,6 +2,8 @@
 
 > **Amended 2026-12-21** ([0033](../decisions/0033-phase-1-free-build.md)): the agent runner is model-neutral. The model proxy calls models on Amazon Bedrock with its own IAM role (no API key), in `eu-north-1` only; the evaluation suite chooses the model. Model spend has a monthly hard cap within the AWS budget.
 
+> **Amended 2026-12-21** ([0034](../decisions/0034-sandboxes-on-fargate.md)): AgentCore Runtime is refused on the Free plan account, so build sandboxes run as one Fargate task per session in a separate VPC, with no task role, until the account leaves the Free plan.
+
 > **Amended 2026-12-18** ([0012](../decisions/0012-swedish-market-first.md), [0014](../decisions/0014-region-eu-north-1.md)): the builder and the agent's conversation are in Swedish first. Sandboxes run in `eu-north-1` if AgentCore Runtime is confirmed there, otherwise in the nearest EU region that has it. The agent runner is TypeScript and runs only inside sandboxes. Prices below are in USD as checked on the plan date; re-check them.
 
 The builder is a chat beside a live preview. Behind it, an agent works inside an isolated sandbox that holds the app’s repository and nothing else of value.

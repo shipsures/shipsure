@@ -70,6 +70,7 @@ Each option and why it was not chosen.
 | [0031](0031-observability-baseline.md) | Observability baseline: OpenTelemetry through a collector sidecar, alarms on AWS metrics (M0.9) | Accepted (PR #41) |
 | [0032](0032-phase-0-deferrals.md) | Phase 0 deferrals: spike S1 and the alert-rule proofs | Accepted (owner, 2026-12-20) |
 | [0033](0033-phase-1-free-build.md) | Phase 1 on the Free plan: a model-neutral agent on Bedrock, testers-only sandboxes, app repositories in their own organisation | Accepted (PR #54) |
+| [0034](0034-sandboxes-on-fargate.md) | Build sandboxes run as Fargate tasks while the account is on the Free plan | Proposed |
 
 ## Open owner decisions
 
