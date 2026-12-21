@@ -99,6 +99,7 @@ test("a tester creates a workspace and invites a second tester, in Swedish", asy
   // The same link does not work twice.
   await page.goto(link);
   await page.getByRole("button", { name: "Gå med i arbetsytan" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Inbjudan fungerar inte längre. Be om en ny.");
+  // Next.js adds an empty route-announcer alert to every page; match by text.
+  await expect(page.getByText("Inbjudan fungerar inte längre. Be om en ny.")).toBeVisible();
   await signOut(page);
 });
