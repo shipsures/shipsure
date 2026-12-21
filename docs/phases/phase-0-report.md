@@ -1,10 +1,10 @@
 # Phase 0 report
 
 - Phase: 0 — Foundations
-- Dates: 2026-12-18 → 2026-12-20 (report drafted 2026-12-20; **not complete**, see "Milestone acceptance not yet met")
+- Dates: 2026-12-18 → 2026-12-21 (report drafted 2026-12-20; approved by the owner 2026-12-21)
 - Phase plan: `docs/phases/phase-0-plan.md` (approved 2026-12-18; amended by decisions 0029, 0030, 0031)
 
-> One item is open: root MFA (owner). Everything else is proven, or deferred with the owner's approval (decision 0032). The phase is not approved; the agent never writes the approval line.
+> The owner approved Phase 0 on 2026-12-21 (see "Owner approval"). At that time one item was still open: **root MFA** (`mise run verify-aws` on 2026-12-21: `FAIL Root: MFA on, no access keys (root has no MFA)`). It stays an open owner item. Everything else is proven, or deferred with the owner's approval (decision 0032).
 
 ## What was built
 

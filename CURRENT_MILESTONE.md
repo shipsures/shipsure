@@ -1,12 +1,12 @@
 # Current milestone
 
-- Phase: **0 — Foundations** (plan: `docs/phases/phase-0-plan.md`, approved 2026-12-18; amended by decisions 0029–0032)
-- Milestone: **M0.10 — Phase report**: drafted ([phase-0-report.md](docs/phases/phase-0-report.md)). **One item open: root MFA (owner).** Then the owner reviews and, if satisfied, writes "Phase 0 approved" in the report.
-- Last updated: 2026-12-20
+- Phase: **1 — Walking skeleton: planning.** Phase 0 **approved by the owner 2026-12-21** ([phase-0-report.md](docs/phases/phase-0-report.md)); root MFA was still off at approval and stays an open owner item.
+- Milestone: **Phase 1 planning**: threat model update, then `docs/phases/phase-1-plan.md` for the owner's approval. No Phase 1 code before that.
+- Last updated: 2026-12-21
 
 ## Where things stand
 
-- **M0.1–M0.9 done.** M0.6: S2 and S3 run (`docs/phases/phase-0-spikes.md`); S1 deferred until the owner sets a token budget (decision 0032).
+- **Phase 0: M0.1–M0.10 done; approved 2026-12-21.** M0.6: S2 and S3 run (`docs/phases/phase-0-spikes.md`); S1 deferred until the owner sets a token budget (decision 0032).
 - **Gate (report "Gate statements"):**
   - PRs blocked on failure, merge → staging without a manual step, automatic rollback, no long-lived keys, spike findings, decisions: **proven**.
   - Security checks: everything passes **except root MFA**.
@@ -24,8 +24,7 @@
 ## Next
 
 1. **Owner:** turn on root MFA (sign in as root → Security credentials → Assign MFA device). Then `mise run verify-aws` shows no FAIL, and the Config rule turns compliant within a day.
-2. **Owner:** review `docs/phases/phase-0-report.md`; write "Phase 0 approved" there if satisfied (the agent never writes it).
-3. **Phase 1** (after approval). Before code:
+2. **Phase 1.** Before code:
    - update the threat model;
    - write `docs/phases/phase-1-plan.md`, which the owner approves;
    - first items: S1 once Q10 is answered, the alert-rule proofs (decision 0032), AgentCore in `VPC` mode for sandboxes (spike S2).
