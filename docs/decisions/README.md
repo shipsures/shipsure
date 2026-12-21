@@ -74,7 +74,7 @@ Each option and why it was not chosen.
 | [0035](0035-control-plane-ids-and-tables.md) | Control-plane id format, new id prefixes (`msg_`, `inv_`, `use_`), `invitations` and `builder_sessions` tables | Accepted (PR #57) |
 | [0036](0036-workspace-access-api.md) | Workspace access: route roles, invitations bound to an address, a cap of three workspaces, per-route rate limits, idempotent create | Accepted (PR #58) |
 | [0037](0037-platform-admins-and-tester-invitations.md) | Platform admins with an authenticator app invite testers; platform audit log | Accepted (PR #59) |
-| [0038](0038-templates-and-sdk-layout.md) | Templates and the SDK as their own workspaces; template auth module design; M1.3 in two pull requests | Proposed |
+| [0038](0038-templates-and-sdk-layout.md) | Templates and the SDK as their own workspaces; template auth module design; frontend templates | Proposed |
 
 ## Open owner decisions
 

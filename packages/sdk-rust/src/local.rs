@@ -47,5 +47,8 @@ pub(crate) async fn append_outbox(
         .map_err(|e| Error::Io("outbox", e))?;
     out.write_all(&line)
         .await
-        .map_err(|e| Error::Io("outbox", e))
+        .map_err(|e| Error::Io("outbox", e))?;
+    // Tokio finishes file writes in the background; without a flush a
+    // reader right after this call may not see the line yet.
+    out.flush().await.map_err(|e| Error::Io("outbox", e))
 }

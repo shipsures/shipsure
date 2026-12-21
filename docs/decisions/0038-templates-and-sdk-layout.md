@@ -3,7 +3,7 @@
 - Status: Proposed (accepted when the owner merges the pull request that adds this note)
 - Date: 2026-12-21
 - Deciders: owner
-- Amends: `docs/phases/phase-1-plan.md` M1.3 (two pull requests)
+- Amends: `docs/phases/phase-1-plan.md` M1.3
 
 ## Context
 
@@ -58,11 +58,25 @@ M1.3 adds the app templates and the `local` platform SDK (plan section 7, decisi
    - **Attempt limits:** 10 attempts per address and action every 15 minutes, counted in memory.
    - **Roles:** `member` and `admin`. Only admins change roles, through `CurrentUser::require`.
    - Email links carry the token in the fragment (`/verify-email#…`, `/reset-password#…`), so no server log sees it.
-6. **M1.3 is delivered in two pull requests.**
-   - The first holds the SDK, the backend template, the CI job and `CODEOWNERS` for `templates/` and `packages/sdk-rust/`.
-   - The second holds:
-     - the static React and Next.js frontend templates, with the frontend pages for sign-up, verification and password reset;
-     - CI for both backend and frontend combinations.
+6. **The frontend templates.**
+   - `frontend-react-static` is a Vite build to static files.
+   - `frontend-nextjs` renders on the server. It has:
+     - its own `Dockerfile`;
+     - the pre-built session module `lib/session.ts`;
+     - `/api` forwarded to `BACKEND_URL` by a route handler that reads the address when the server runs, so one image works in every environment.
+   - Each frontend calls only the app's backend under `/api` on its own origin, and the backend's origin check applies.
+   - Both have Swedish and English pages for:
+     - sign-up;
+     - email confirmation (the token stays in the link's fragment);
+     - sign-in;
+     - password reset.
+   - CI runs each backend and frontend combination end to end with `scripts/template-smoke.sh`. It covers:
+     - the start page;
+     - sign-up;
+     - the emailed link from the local outbox;
+     - sign-in and "who am I";
+     - refusal of a change without the right origin.
+7. **One pull request for M1.3 and M1.4** (the owner, 2026-12-21: fewer, larger pull requests).
 
 ## Consequences
 

@@ -1,4 +1,4 @@
-# 2026-12-21 · feat/m1-3-templates (M1.3, first of two pull requests)
+# 2026-12-21 · feat/m1-3-templates (M1.3 and M1.4)
 
 ## Done
 
@@ -29,9 +29,14 @@
 - Template backend: 12 passed against `postgres:18-alpine`; Clippy clean; cargo-deny and cargo-audit clean.
 - Mutation check: letting an unverified address sign in fails `sign_up_verify_sign_in_and_out`.
 
-## Next
+- **`templates/frontend-react-static`** (Vite) and **`templates/frontend-nextjs`** (server rendering, `Dockerfile`, session module, runtime `/api` forwarding):
+  - Swedish and English pages for sign-up, email confirmation, sign-in and password reset;
+  - React: 6 tests; Next.js: 12 tests.
+- **Both combinations run end to end** in CI (`scripts/template-smoke.sh`); both passed locally.
+- **SDK fix:** the outbox writer now flushes. Tokio finishes file writes in the background, so a reader could miss the newest line. That caused the template test failure seen in CI on PR #61.
+- **Owner feedback (2026-12-21):** fewer, larger pull requests. M1.4 joins this pull request.
 
-- M1.3, second pull request:
-  - `templates/frontend-react-static` and `templates/frontend-nextjs`, with the sign-up, verify, sign-in and reset pages;
-  - CI for both combinations.
-- M1.4: stack rubric.
+## Notes
+
+- Port 8080 on the build machine belongs to another project. Local template runs use 18080.
+- Point `CARGO_TARGET_DIR` at the platform's `target/` for template builds, so the disk does not fill up with extra copies.

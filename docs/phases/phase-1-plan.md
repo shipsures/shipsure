@@ -127,7 +127,7 @@ Acceptance
 
 ### M1.3 Three templates and the `local` SDK
 
-> **Amended 2026-12-21** ([0038](../decisions/0038-templates-and-sdk-layout.md)): delivered in two pull requests: first the SDK, the backend template and its CI; then the two frontend templates and CI for both combinations.
+> **Amended 2026-12-21** ([0038](../decisions/0038-templates-and-sdk-layout.md)): the templates and the SDK are their own workspaces; M1.3 and M1.4 come in one pull request.
 
 Deliverables (plan section 7, decision 0005)
 - **`templates/backend-rust-actix`:**

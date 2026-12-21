@@ -75,9 +75,9 @@ jobs:
       - run: cargo audit --no-fetch --db "$RUNNER_TEMP/advisory-db"
 
   # App templates and the platform SDK (M1.3, docs/plan/07): each is its own
-  # Cargo workspace, as it will be in a customer's repository. Formatting,
-  # lints, supply-chain checks and tests, then the template backend starts
-  # against a real database and /healthz must answer.
+  # workspace, as it will be in a customer's repository. Formatting, lints,
+  # supply-chain checks and tests, then each backend and frontend
+  # combination runs end to end against a real database.
   templates:
     runs-on: ubuntu-24.04
     permissions:
@@ -99,7 +99,7 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: cargo-deny cargo-audit
+          install_args: cargo-deny cargo-audit node pnpm
           env: false
       - run: rustup show active-toolchain || rustup toolchain install
       - name: Format, lints and supply chain
@@ -126,18 +126,47 @@ jobs:
       - name: Template backend tests
         working-directory: templates/backend-rust-actix/backend
         run: cargo test --locked
-      - name: Template backend starts and /healthz answers
-        working-directory: templates/backend-rust-actix/backend
+      - name: Frontend templates (types, tests, build)
         run: |
-          cargo build --locked
-          APP_ORIGIN=http://localhost:5173 EMAIL_FROM=app@localhost PORT=18080 \
-            PLATFORM_LOCAL_DIR="$RUNNER_TEMP/platform-local" ./target/debug/app > "$RUNNER_TEMP/app.log" 2>&1 &
-          for _ in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:18080/healthz; then echo; exit 0; fi
-            sleep 1
+          for dir in templates/frontend-react-static templates/frontend-nextjs; do
+            echo "::group::$dir"
+            (cd "$dir" && pnpm install --ignore-workspace --frozen-lockfile && pnpm typecheck && pnpm test && pnpm build)
+            echo "::endgroup::"
           done
-          cat "$RUNNER_TEMP/app.log"
-          exit 1
+      # Both combinations (docs/plan/07): the backend behind each frontend,
+      # with a database. /healthz must answer, then sign-up, the emailed
+      # verification link, sign-in and the origin check through the
+      # frontend's origin (scripts/template-smoke.sh).
+      - name: Each backend and frontend combination works end to end
+        run: |
+          backend="$PWD/templates/backend-rust-actix/backend"
+          (cd "$backend" && cargo build --locked)
+          for combo in frontend-react-static:5173 frontend-nextjs:3000; do
+            dir="${combo%%:*}"; port="${combo#*:}"
+            local_dir="$RUNNER_TEMP/local-$dir"
+            echo "::group::backend + $dir"
+            (cd "$backend" && APP_ORIGIN="http://localhost:$port" EMAIL_FROM=app@localhost PORT=18080 \
+              PLATFORM_LOCAL_DIR="$local_dir" ./target/debug/app > "$RUNNER_TEMP/backend.log" 2>&1 & echo $! > "$RUNNER_TEMP/backend.pid")
+            ok=""
+            for _ in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:18080/healthz; then ok=1; echo; break; fi
+              sleep 1
+            done
+            [ -n "$ok" ] || { cat "$RUNNER_TEMP/backend.log"; exit 1; }
+            if [ "$dir" = frontend-nextjs ]; then
+              (cd "templates/$dir" && BACKEND_URL=http://127.0.0.1:18080 PORT="$port" HOSTNAME=127.0.0.1 \
+                node .next/standalone/server.js > "$RUNNER_TEMP/frontend.log" 2>&1 & echo $! > "$RUNNER_TEMP/frontend.pid")
+            else
+              (cd "templates/$dir" && BACKEND_URL=http://127.0.0.1:18080 pnpm preview > "$RUNNER_TEMP/frontend.log" 2>&1 & echo $! > "$RUNNER_TEMP/frontend.pid")
+            fi
+            if ! bash scripts/template-smoke.sh "http://localhost:$port" "$local_dir"; then
+              cat "$RUNNER_TEMP/frontend.log" "$RUNNER_TEMP/backend.log"
+              exit 1
+            fi
+            kill "$(cat "$RUNNER_TEMP/frontend.pid")" "$(cat "$RUNNER_TEMP/backend.pid")" || true
+            sleep 1
+            echo "::endgroup::"
+          done
 
   # Container images: built from the root Dockerfile on arm64 (the Fargate
   # architecture), then an SBOM (syft) and a vulnerability scan (grype) of

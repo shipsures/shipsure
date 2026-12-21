@@ -1,0 +1,54 @@
+body {
+  font-family: system-ui, sans-serif;
+  margin: 0;
+  color: #171717;
+  background: #fff;
+}
+main {
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+input {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #a3a3a3;
+  border-radius: 0.25rem;
+  font: inherit;
+}
+button {
+  width: fit-content;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: #171717;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.6;
+}
+:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+[role="alert"] {
+  color: #991b1b;
+}
+nav {
+  display: flex;
+  gap: 1rem;
+}
