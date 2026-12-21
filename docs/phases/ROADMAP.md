@@ -5,7 +5,7 @@ Scope and gates for every phase live in one place: [`docs/plan/19-build-roadmap.
 | Phase | Name | Status | Plan | Report |
 | --- | --- | --- | --- | --- |
 | 0 | Foundations | **Approved 2026-12-21** (open owner item: root MFA; S1 and alert-rule proofs deferred to Phase 1, decision 0032) | [phase-0-plan.md](phase-0-plan.md) | [phase-0-report.md](phase-0-report.md) |
-| 1 | Walking skeleton | Not started | — | — |
+| 1 | Walking skeleton | **Plan proposed** 2026-12-21, waiting for the owner's approval (decision 0033 Proposed) | [phase-1-plan.md](phase-1-plan.md) | — |
 | 2 | Pipeline and hosting on AWS | Not started | — | — |
 | 3 | Gate and human review | Not started | — | — |
 | 4 | Private beta | Not started | — | — |

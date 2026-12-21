@@ -69,6 +69,7 @@ Each option and why it was not chosen.
 | [0030](0030-account-limited-to-eu-north-1.md) | The account can create nothing outside eu-north-1: alerts from the trail log, WAF on the load balancer | Accepted (PR #33) |
 | [0031](0031-observability-baseline.md) | Observability baseline: OpenTelemetry through a collector sidecar, alarms on AWS metrics (M0.9) | Accepted (PR #41) |
 | [0032](0032-phase-0-deferrals.md) | Phase 0 deferrals: spike S1 and the alert-rule proofs | Accepted (owner, 2026-12-20) |
+| [0033](0033-phase-1-free-build.md) | Phase 1 on the Free plan: a model-neutral agent on Bedrock, testers-only sandboxes, app repositories in their own organisation | Proposed |
 
 ## Open owner decisions
 
@@ -96,7 +97,7 @@ This is the live status of every owner decision. Keep it here only. Numbers foll
 | 18 | Swish in generated apps' payments | Open | Ask in Phase 3 ([0012](0012-swedish-market-first.md)) | Phase 3 |
 | 19 | GitHub organisation | Resolved | `shipsures`, public repository `shipsure` ([0011](0011-owner-answers-phase-0.md), [0016](0016-public-repository.md)) | — |
 | 20 | Public or paid-private platform repository | Open | Public for now; revisit | Phase 4 |
-| 21 | Token budget for spikes and the eval suite | Open (deferred by owner) | Set before spike S1 | Phase 0 (M0.6) |
+| 21 | Token budget for spikes and the eval suite | Resolved when 0033 is accepted | Models on Bedrock paid by the AWS credits, hard cap starting at USD 5 a month ([0033](0033-phase-1-free-build.md)); Claude on Bedrock refused on this account (tested 2026-12-21) | Phase 1 |
 | 22 | AWS account model for the demo | Resolved | One account on the Free plan, no organisation of our own ([0029](0029-demo-build-one-free-account.md)) | Before the new account is set up |
 | 23 | Upgrade the Free plan account or let it close | Open | Decide about five months after sign-up, or when credits fall below USD 25 ([0029](0029-demo-build-one-free-account.md)) | Free plan month 5 |
 | 24 | Return to a multi-account organisation | Open | Required before customer code, real customer data or production on AWS ([0029](0029-demo-build-one-free-account.md), [0008](0008-aws-account-structure.md)) | Before Phase 2 |
