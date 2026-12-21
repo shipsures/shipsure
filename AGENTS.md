@@ -198,7 +198,7 @@ These keep code, docs and decisions in step. A PR that breaks one is not done.
 | Milestone progress | A new note in `docs/progress/` (never `CURRENT_MILESTONE.md` in a feature pull request; see §10) |
 
 **Naming and conventions**
-- Ids: prefixed, sortable (`ws_`, `usr_`, `prj_`, `ses_`, `chg_`, `gd_`, `rev_`, `so_`, `rel_`, `evt_`). Pick a new prefix in a decision note and add it here.
+- Ids: prefixed, sortable (`ws_`, `usr_`, `prj_`, `ses_`, `chg_`, `gd_`, `rev_`, `so_`, `rel_`, `evt_`, `msg_`, `inv_`, `use_`; format in decision 0035). Pick a new prefix in a decision note and add it here.
 - Change-request states, exactly: `draft → proposed → checking → auto_approved | needs_review → in_review → approved | changes_requested → deploying → live | failed | rolled_back`.
 - Gate tiers: `T0`, `T1`, `T2`. Status checks: `platform/gate`, `platform/sign-off`. Working branches: `work/<session-id>`.
 - Use the plan's terms (`docs/plan/00-…` Terms table): platform, control plane, customer/workspace, app, builder, agent, build sandbox, manifest, capability, provider, gate, reviewer, sign-off. Don't invent synonyms in code, UI or docs.

@@ -4,6 +4,8 @@ The control plane keeps its state in one PostgreSQL database. Every table carrie
 
 ### Core tables
 
+> **Amended 2026-12-21** ([0035](../decisions/0035-control-plane-ids-and-tables.md)): `invitations` is a core table (workspace, email, role, inviter, token hash, expiry, acceptance), and builder sessions are stored as `builder_sessions`, because `sessions` holds sign-in sessions (decision 0027).
+
 | Table | Holds | Key fields |
 | --- | --- | --- |
 | `workspaces` | A customer | name, tier, billing customer, status |

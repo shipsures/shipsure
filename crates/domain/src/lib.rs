@@ -2,7 +2,10 @@
 //! no network, database, file system or clock access. See docs/BRIEF.md §3–4.
 #![forbid(unsafe_code)]
 
+pub mod ids;
 pub mod permission;
+pub mod role;
 pub mod session;
 
 pub use permission::Permission;
+pub use role::Role;
