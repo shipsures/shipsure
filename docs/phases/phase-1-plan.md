@@ -5,23 +5,23 @@
 - Decisions this plan rests on:
   - [0029](../decisions/0029-demo-build-one-free-account.md): one Free plan account;
   - [0032](../decisions/0032-phase-0-deferrals.md): S1 and the alert proofs move here;
-  - [0033](../decisions/0033-phase-1-free-build.md) (Proposed, in the same pull request): no model tokens yet, testers-only sandboxes, app repositories in their own organisation.
+  - [0033](../decisions/0033-phase-1-free-build.md) (Proposed, in the same pull request): a model-neutral agent on Bedrock, testers-only sandboxes, app repositories in their own organisation.
 - Threat model: v1 (`docs/threat-model/`, updated in the same pull request). New threats: TM-047 to TM-054. Updated: TM-005, TM-011.
 - Goal: a customer can create a project, describe a change and see it in a live preview.
 
 ## The constraint that shapes this plan
 
-The owner wants the build to stay free for now (0033). Claude on Bedrock is refused on this account (tested 2026-12-21), and the Anthropic API is billed outside the AWS credits.
-
-- **M1.0 to M1.7 need no model.** They run on the AWS credits.
-- **M1.8 and M1.9 need model tokens** (the agent, spike S1, the evaluation suite). They are **blocked on Q10** until the owner sets a budget.
-- **The Phase 1 gate cannot be met without M1.8 and M1.9.** If the build is still free when M1.7 is done, the agent writes an interim report and stops. It does not claim the gate.
+The owner wants the build to stay free for now (0033).
+- Claude is not available for free: Bedrock refuses it on this account (tested 2026-12-21), and the cloud trials exclude it.
+- The agent is therefore **model-neutral**. It uses models on Amazon Bedrock that answer on this account in `eu-north-1`, paid by the AWS credits.
+- The evaluation suite chooses the model (M1.9).
+- Model spend has a hard monthly cap, starting at USD 5, within the AWS budget.
 
 ## Owner inputs
 
 | # | Question | Answer | Blocks |
 | --- | --- | --- | --- |
-| Q10 | Token budget for the agent, S1 and the evaluation suite | **Open**: keep it free for now (0033). First try an Azure free trial at M1.8 (Claude in Microsoft Foundry, may be refused on trials); otherwise the Anthropic API once a budget is set | M1.8, M1.9 |
+| Q10 | Model and token budget for the agent, S1 and the evaluation suite | Models on Bedrock paid by the AWS credits; the model proxy's hard cap starts at USD 5 a month (0033). The owner can change the cap | M1.8, M1.9 |
 | Q11 | Where sandboxes run in Phase 1 | The one account, owner and invited testers only (0033) | M1.6 |
 | Q12 | Where app repositories live | A separate GitHub organisation, working name `shipsures-apps` (0033). The owner creates it and the platform GitHub App | M1.5 |
 | Q13 | Previews share one origin until the domain is bought (TM-011) | Proposed: accept for testers only, closed before the private beta (0033). **Owner confirms by approving this plan** | M1.6 |
@@ -37,11 +37,11 @@ On the AWS credits (decision 0029, USD 15 a month), estimated before each milest
 | Egress proxy (one small Fargate task with a public address) | While dev or staging is up | About USD 0.015 an hour |
 | A second CloudFront distribution for previews | Per request | Within the free allowance at tester volume |
 | GitHub organisation for apps | — | Free plan |
-| Model tokens | **Not spent** until Q10 is answered | — |
+| Model tokens (Bedrock, on the credits) | Per call, metered by the model proxy | Hard cap USD 5 a month to start (0033) |
 
 ## Milestones
 
-Estimate: the roadmap says 4 to 6 weeks for the whole phase. M1.0 to M1.7 is about 4 weeks; M1.8 and M1.9 about 1.5 weeks once unblocked.
+Estimate: the roadmap says 4 to 6 weeks for the whole phase. M1.0 to M1.7 is about 4 weeks; M1.8 and M1.9 about 1.5 weeks.
 
 | ID | Milestone | Depends on | Estimate |
 | --- | --- | --- | --- |
@@ -53,8 +53,8 @@ Estimate: the roadmap says 4 to 6 weeks for the whole phase. M1.0 to M1.7 is abo
 | M1.5 | Platform GitHub App: a repository per project | M1.1, M1.3, Q12 | 3 days |
 | M1.6 | Sandbox, egress allow-list and authenticated preview | M1.0, M1.5 | 5–6 days |
 | M1.7 | Builder interface (Swedish first) with checkpoints and undo | M1.2, M1.6 | 4–5 days |
-| M1.8 | Model proxy and the agent in the sandbox | M1.6, M1.7, **Q10** | 4–5 days |
-| M1.9 | Spike S1 and the evaluation suite | M1.8, **Q10** | 3 days |
+| M1.8 | Model proxy and the agent in the sandbox | M1.6, M1.7 | 4–5 days |
+| M1.9 | Spike S1 and the evaluation suite | M1.8 | 3 days |
 | M1.10 | Phase report | all | 1 day |
 
 M1.3 can run alongside M1.1 and M1.2.
@@ -237,18 +237,22 @@ Acceptance
 - A seeded key in chat is blocked, and nothing reaches storage or logs.
 - Accessibility check (axe) on the builder pages passes.
 
-### M1.8 Model proxy and the agent in the sandbox (blocked on Q10)
+### M1.8 Model proxy and the agent in the sandbox
 
 Deliverables
-- **Model access first (0033):** the owner signs up for an Azure free trial when this milestone starts, and the agent tries one Claude deployment in Microsoft Foundry (Sweden Central). If it is refused, the milestone waits for the owner's Q10 budget on the Anthropic API.
+- **Two decision notes first:**
+  - the agent framework: model-neutral, maintained, supports Bedrock, tool use and streaming, open licence;
+  - the model proxy: where it runs and how sandboxes reach it through the egress proxy.
 - **The model proxy:**
-  - a decision note first (where it runs and how sandboxes reach it through the egress proxy);
-  - it holds the Anthropic key from Secrets Manager;
+  - calls Bedrock through `crates/providers/aws` with its own IAM role, limited to the allowed models in `eu-north-1`. There is no model key;
   - sandboxes get a per-session proxy credential (TM-015);
   - redaction before every model call and before logging (TM-006).
-- **Token metering:** per session into `usage_events`, with a budget per request and per period and a hard stop, under the owner's Q10 budget (TM-025).
+- **Token metering:**
+  - per session into `usage_events`;
+  - a budget per request and per period;
+  - a hard monthly cap in USD across the platform, starting at USD 5 (TM-025, 0033).
 - **`apps/agent-runner`:**
-  - TypeScript with the Claude Agent SDK, runs only inside sandboxes;
+  - TypeScript with the chosen framework; runs only inside sandboxes;
   - tools scoped to the workspace;
   - starts every session with `AGENTS.md`, the manifest catalog and the module docs;
   - commits a checkpoint after each successful step, with tests run first;
@@ -259,25 +263,30 @@ Deliverables
 Acceptance
 - From sign-up, a tester adds a feature to the template app through chat and sees it in the preview, with no step outside the product.
 - An exhausted budget stops work.
-- The sandbox environment holds no model key.
+- The sandbox environment holds no AWS credentials.
+- The IAM simulator shows the proxy role cannot invoke a model off the list or in another region.
 - An injection case cannot push `main` or reach a host not on the list.
 
-### M1.9 Spike S1 and the evaluation suite (blocked on Q10)
+### M1.9 Spike S1 and the evaluation suite: choosing the model
 
 Deliverables
-- **Spike S1** as planned in Phase 0 M0.6: success rate, tokens and cost, time and failure modes, in Swedish and English, on the Actix backend with each frontend.
+- **Spike S1, now a model comparison** (0033):
+  - at least three candidates, starting with Qwen3 Coder 480B, Mistral Devstral 2, and one of GLM-5, DeepSeek V3.2 or Kimi K2.5;
+  - measures: success rate, tokens and cost, time and failure modes, in Swedish and English, on the Actix backend with each frontend.
 - **The evaluation suite:**
   - a fixed set of build tasks in Swedish and English on every template, including stack-recommendation cases and injection cases;
   - it reports success rate, cost and time;
-  - it runs whenever a prompt, model or template changes, within the Q10 budget.
+  - it runs whenever a prompt, model or template changes, within the model cap.
+- **A decision note** records the chosen model and its numbers.
 
 Acceptance
 - The suite runs on every template and includes recommendation cases.
 - Its results are stored per run.
+- The chosen model is set in the proxy by configuration only.
 
 ### M1.10 Phase report
 
-`docs/phases/phase-1-report.md` from the template. Then stop and wait for "Phase 1 approved". If M1.8 and M1.9 are still blocked, an interim report says so, and the gate is not claimed.
+`docs/phases/phase-1-report.md` from the template. Then stop and wait for "Phase 1 approved". If no candidate model lets a tester complete the gate's task, the report says so with the numbers, and the gate is not claimed.
 
 ## Threats this phase adds or changes
 
@@ -292,7 +301,7 @@ Full rows in `docs/threat-model/controls-map.md`.
 | TM-009 route without authorisation | every endpoint |
 | TM-011 preview attacks the builder (updated for 0033) | M1.6 |
 | TM-014 forged webhooks (GitHub) | M1.5 |
-| TM-015 model key exposure | M1.8 |
+| TM-015 model proxy abuse (no key; proxy role limited to listed models) | M1.8 |
 | TM-018 audit tampering (audit_events) | M1.1 |
 | TM-025 runaway agent cost | M1.8 |
 | TM-040 admin abuse (admin actions audited, MFA) | M1.2 |
@@ -324,7 +333,8 @@ Also required by the definition of done (`AGENTS.md` §9):
 
 ## Risks
 
-- **No model budget.** The phase cannot reach its gate while it stays free. Mitigation: everything else is built and proven first, so M1.8 and M1.9 are the only remaining work.
+- **Open models may be weaker than Claude,** above all in Swedish. The evaluation suite measures it. If no candidate is good enough, the owner chooses between a paid Claude option (the Anthropic API, or Bedrock on a paid plan) and a narrower first product.
+- **Model spend uses the AWS credits.** The proxy's hard cap and the budget alerts keep it inside USD 15 a month in total.
 - **AgentCore on the Free plan** may be unavailable or uncovered (0033). Fallback: Fargate tasks in the sandbox VPC, decided in M1.0.
 - **One account** (0029): sandboxes share the account with the platform. They are separated by VPC, IAM and the egress allow-list, testers only.
 - **Shared preview origin** until the domain is bought (Q13).

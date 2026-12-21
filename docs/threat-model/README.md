@@ -47,7 +47,7 @@ Out of scope until their phase is planned: Azure (Phase 6), customer-owned cloud
 | P5 | Platform admin (the owner today) | Highest trust; every action audited |
 | P6 | The coding agent | **Untrusted output**: reads attacker-controllable content |
 | P7 | A malicious customer | Authenticated, actively hostile; controls their app's code |
-| P8 | Third-party services (GitHub, Stripe, Anthropic, AWS) | Trusted for their function; webhooks verified |
+| P8 | Third-party services (GitHub, Stripe, model providers through Amazon Bedrock, AWS) | Trusted for their function; webhooks verified |
 | P9 | Supply-chain attacker | Controls a dependency, action or image |
 
 ## Trust boundaries
@@ -65,7 +65,7 @@ Out of scope until their phase is planned: Azure (Phase 6), customer-owned cloud
    └────────────────────────────┬────────────────────────┘
                                 │ B8 (short-lived, repo-scoped token)
                     build sandbox (AgentCore microVM, wl-dev/wl-prod)
-                     agent-runner ──B9── model proxy ── Anthropic
+                     agent-runner ──B9── model proxy ── Amazon Bedrock (0033)
                      preview ◀──B10── preview proxy (authenticated)
    CI/CD: GitHub Actions ──B11 (OIDC)── AWS deploy roles
    Owner's machine: agent GitHub App key ──B12── GitHub

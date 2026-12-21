@@ -33,7 +33,7 @@ Change one only through a decision note the owner approves.
 | CI/CD | GitHub Actions. AWS access only through OIDC roles |
 | Telemetry | OpenTelemetry traces, metrics and structured JSON logs, exported to CloudWatch |
 | Build sandboxes | Amazon Bedrock AgentCore Runtime, behind the provider interface |
-| Coding agent | Claude Agent SDK in a small TypeScript runner that executes only inside sandboxes and reaches models through the platform's proxy |
+| Coding agent | A model-neutral agent framework in a small TypeScript runner that executes only inside sandboxes and reaches models through the platform's proxy; the model is a proxy setting, chosen by the evaluation suite (Amended 2026-12-21, [0033](../decisions/0033-phase-1-free-build.md); was the Claude Agent SDK) |
 | Model access | Calls leave the sandbox through a platform proxy. API keys never enter a sandbox, and usage is metered per customer |
 | Git host | GitHub through one GitHub App |
 | Payments | Stripe Billing, prices in SEK |

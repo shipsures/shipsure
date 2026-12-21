@@ -56,7 +56,7 @@ Gate:
 
 ### Phase 1: Walking skeleton (4 to 6 weeks)
 
-> **Amended 2026-12-21** ([0033](../decisions/0033-phase-1-free-build.md)): on the Free plan demo, the items that need model tokens (the agent, token metering, the evaluation suite) come last and wait for the owner's token budget; sandboxes run in the one account for invited testers only.
+> **Amended 2026-12-21** ([0033](../decisions/0033-phase-1-free-build.md)): on the Free plan demo, the agent is model-neutral and uses models on Amazon Bedrock paid by the AWS credits, with the evaluation suite choosing the model; sandboxes run in the one account for invited testers only.
 
 Goal: a customer can create a project, describe a change and see it in a live preview.
 
