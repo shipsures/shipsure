@@ -157,7 +157,7 @@ resource "aws_vpc_security_group_egress_rule" "proxies_https" {
   for_each = { egress = aws_security_group.egress_proxy.id, preview = aws_security_group.preview_proxy.id }
 
   security_group_id = each.value
-  description       = each.key == "egress" ? "allow-listed registries and GitHub (checked by the proxy), image pull, logs" : "ECS (find a session's task), image pull, logs, telemetry"
+  description       = each.key == "egress" ? "allow-listed registries and GitHub (checked by the proxy), image pull, logs" : "ECS (find the task of a session), image pull, logs, telemetry"
   ip_protocol       = "tcp"
   from_port         = 443
   to_port           = 443
