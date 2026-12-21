@@ -75,6 +75,7 @@ The Route 53 Resolver DNS Firewall is not named in AWS's Free plan service list.
 
 - **The image** `shipsure-sandbox` is built, scanned, signed and verified like the platform images, and runs as a non-root user. It holds:
   - the pinned Rust toolchain, Node, pnpm, PostgreSQL and git;
+  - clang and lld to compile and link C code. gcc and binutils are left out because binutils had unfixed high CVEs (2026-12-21). npm is removed after pnpm is installed, because its bundled `tar` had high findings;
   - the templates' dependencies, prebuilt: the Cargo target directory and the pnpm store come from the template lockfiles of the same commit;
   - the SDK source.
 - **The task:**

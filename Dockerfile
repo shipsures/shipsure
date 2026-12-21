@@ -140,7 +140,10 @@ CMD ["--config=/etc/otelcol/config.yaml"]
 
 # --- sandbox (builder sessions, decision 0041) -------------------------------
 # Alpine, like the web image (Debian-based toolchain images carry unfixed
-# high CVEs). Node and pnpm as in the templates, the pinned Rust toolchain
+# high CVEs). C code is compiled and linked with clang and lld, because
+# binutils (with gcc) carries unfixed high CVEs; npm is removed after
+# installing pnpm (its bundled tar did too). Node and pnpm as in the
+# templates, the pinned Rust toolchain
 # (installed with a checksum-pinned rustup), PostgreSQL and git. The
 # templates' dependencies are built and fetched here, as the sandbox user,
 # so a session starts offline: the Cargo target directory and registry, and
@@ -157,13 +160,21 @@ ENV RUSTUP_HOME=/opt/rust/rustup \
     CARGO_TARGET_DIR=/opt/shipsure/target \
     CARGO_TERM_COLOR=never \
     NEXT_TELEMETRY_DISABLED=1 \
+    CC=clang \
+    CXX=clang++ \
+    AR=llvm-ar \
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=clang \
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C link-arg=-fuse-ld=lld -C link-arg=--rtlib=compiler-rt" \
     HOME=/home/sandbox \
     PATH=/opt/rust/cargo/bin:/usr/libexec/postgresql18:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 RUN [ "$(uname -m)" = aarch64 ] || { echo "the sandbox image is built for arm64 only" >&2; exit 1; } \
     && apk upgrade --no-cache \
-    && apk add --no-cache git postgresql18 build-base curl ca-certificates \
+    && apk add --no-cache git postgresql18 clang lld llvm compiler-rt musl-dev curl ca-certificates \
     && npm install --global --no-fund --no-audit pnpm@12.30.1 \
     && npm cache clean --force \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+              /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /root/.npm \
+    && ln -s libgcc_s.so.1 /usr/lib/libgcc_s.so \
     && deluser --remove-home node \
     && adduser -D -u 1000 -h /home/sandbox sandbox \
     && mkdir -p /opt/rust /opt/shipsure/packages /opt/shipsure/templates /opt/shipsure/target /opt/shipsure/pnpm-store /run/postgresql \
