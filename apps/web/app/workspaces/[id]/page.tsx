@@ -12,6 +12,7 @@ import { ActionForm, input } from "../../action-form";
 import { changeMember, invite } from "../../actions";
 import { ROLE_NAMES, roleLabel } from "../../roles";
 import { NewProject } from "./new-project";
+import { ProjectPreview } from "./project-preview";
 
 export const dynamic = "force-dynamic";
 
@@ -71,13 +72,32 @@ export default async function WorkspacePageView({ params }: { params: Promise<{ 
           projects.data.items.length === 0 ? (
             <p>{t(locale, "noProjects")}</p>
           ) : (
-            <ul className="flex flex-col gap-1">
+            <ul className="flex flex-col gap-4">
               {projects.data.items.map((p) => (
-                <li key={p.id}>
-                  {p.name}{" "}
-                  <span className="text-neutral-600">
-                    ({t(locale, p.web_kind === "server" ? "kindServer" : "kindStatic")})
+                <li key={p.id} className="flex flex-col gap-2">
+                  <span>
+                    {p.name}{" "}
+                    <span className="text-neutral-600">
+                      ({t(locale, p.web_kind === "server" ? "kindServer" : "kindStatic")})
+                    </span>
                   </span>
+                  {canBuild && (
+                    <ProjectPreview
+                      workspace={id}
+                      project={p.id}
+                      name={p.name}
+                      text={{
+                        previewStart: t(locale, "previewStart"),
+                        previewStarting: t(locale, "previewStarting"),
+                        previewRunning: t(locale, "previewRunning"),
+                        previewOpen: t(locale, "previewOpen"),
+                        previewStop: t(locale, "previewStop"),
+                        previewStopped: t(locale, "previewStopped"),
+                        previewFailed: t(locale, "previewFailed"),
+                        previewIdle: t(locale, "previewIdle"),
+                      }}
+                    />
+                  )}
                 </li>
               ))}
             </ul>

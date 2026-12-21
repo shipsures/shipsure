@@ -3,7 +3,8 @@
 # Run from infra/platform/runtime. Reads:
 #   TFVARS, BACKEND   the environment's settings (GitHub environment secrets)
 #   ENVIRONMENT       dev or staging (checked against TFVARS)
-#   REGISTRY + API/WORKER/WEB/COLLECTOR   image registry and digests (deploy only)
+#   REGISTRY + API/WORKER/WEB/COLLECTOR/EGRESS_PROXY/PREVIEW_PROXY/SANDBOX
+#                                        image registry and digests (deploy only)
 #   KEEP_HOURS        hours to keep the environment after the checks
 # Without digests (destroy, reaper) the images are placeholders: destroying
 # does not use them.
@@ -31,14 +32,15 @@ import datetime, json, os, re
 digest = re.compile(r"^sha256:[0-9a-f]{64}$")
 registry = os.environ.get("REGISTRY", "")
 images = {}
-for service in ("api", "worker", "web", "collector"):
-    value = os.environ.get(service.upper(), "")
+for service in ("api", "worker", "web", "collector", "egress-proxy", "preview-proxy", "sandbox"):
+    key = service.replace("-", "_")
+    value = os.environ.get(key.upper(), "")
     if registry and value:
         if not digest.match(value):
             raise SystemExit(f"{service}: not an image digest")
-        images[service] = f"{registry}/shipsure-{service}@{value}"
+        images[key] = f"{registry}/shipsure-{service}@{value}"
     else:
-        images[service] = f"placeholder.invalid/shipsure-{service}@sha256:{'0' * 64}"
+        images[key] = f"placeholder.invalid/shipsure-{service}@sha256:{'0' * 64}"
 
 # Always at least an hour past the run, so a stuck run is still reaped.
 hours = int(os.environ.get("KEEP_HOURS") or 0) + 1

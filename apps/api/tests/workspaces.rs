@@ -80,6 +80,8 @@ async fn harness() -> Harness {
             limiter: Arc::default(),
             directory,
             github_webhook_secret: None,
+            preview: None,
+            sandbox_limit: 1,
         },
         issuer,
         admin,
@@ -167,7 +169,9 @@ fn request_for(spec: &routes::RouteSpec, workspace: &str, member: &str) -> (Stri
     let path = spec
         .path
         .replace("{workspace_id}", workspace)
-        .replace("{user_id}", member);
+        .replace("{user_id}", member)
+        .replace("{project_id}", "prj_00000000000000000000000000")
+        .replace("{session_id}", "ses_00000000000000000000000000");
     let body = match (spec.method.as_str(), spec.path) {
         ("POST", p) if p.ends_with("/invitations") => {
             Some(json!({ "email": email("newcomer"), "role": "viewer" }))
@@ -1123,4 +1127,169 @@ async fn github_webhooks_need_the_signature_and_count_each_delivery_once() {
     )
     .await;
     assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+/// Builder sessions (M1.6, TM-049, TM-052): a session needs a ready
+/// repository; one active sandbox per tester; a preview link only for a
+/// running session, signed for the caller and that session; another
+/// workspace can neither see nor stop it.
+#[actix_web::test]
+async fn sessions_start_preview_and_stop() {
+    use shipsure_domain::preview::{Kind, PreviewKeys};
+    let h = harness().await;
+    let key = [5_u8; 32];
+    let mut state = h.state.clone();
+    state.preview =
+        shipsure_api::sessions::PreviewConfig::new("https://preview.example.test/", &key);
+    let srv = atest::init_service(app(state)).await;
+    let alice = h.person("alice").await;
+    let bob = h.person("bob").await;
+    let (_, ws) = call!(&srv, POST, "/v1/workspaces", alice, json!({ "name": "A" })).await;
+    let id = ws["id"].as_str().expect("id").to_owned();
+    let (_, other) = call!(&srv, POST, "/v1/workspaces", bob, json!({ "name": "B" })).await;
+    let bob_ws = other["id"].as_str().expect("id").to_owned();
+    let (status, project) = call!(
+        &srv,
+        POST,
+        format!("/v1/workspaces/{id}/projects"),
+        alice,
+        json!({ "name": "Butik", "answers": { "public_pages": "no" }, "choice": "recommended" })
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let project = project["id"].as_str().expect("project").to_owned();
+
+    // Not before the repository is ready.
+    let start = format!("/v1/workspaces/{id}/projects/{project}/sessions");
+    let (status, problem) = call(&srv, Method::POST, &start, Some(&alice.token), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(problem["type"], "urn:shipsure:problem:not-ready");
+    shipsure_db::sqlx::query(
+        "UPDATE projects SET repository = 'org/butik', repository_status = 'ready'",
+    )
+    .execute(&h.admin)
+    .await
+    .expect("ready");
+
+    let (status, session) = call(&srv, Method::POST, &start, Some(&alice.token), None).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(session["state"], "starting");
+    let sid = session["id"].as_str().expect("session").to_owned();
+    assert!(sid.starts_with("ses_"));
+    assert_eq!(
+        h.count("SELECT count(*) FROM outbox WHERE topic = 'session.start'")
+            .await,
+        1
+    );
+    assert_eq!(
+        h.count("SELECT count(*) FROM audit_events WHERE action = 'session.started'")
+            .await,
+        1
+    );
+
+    // One active sandbox per tester.
+    let (status, problem) = call(&srv, Method::POST, &start, Some(&alice.token), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(problem["type"], "urn:shipsure:problem:sandbox-limit");
+    assert_eq!(h.count("SELECT count(*) FROM builder_sessions").await, 1);
+
+    // A preview link only once the sandbox runs.
+    let preview = format!("/v1/workspaces/{id}/sessions/{sid}/preview");
+    let (status, problem) = call(&srv, Method::POST, &preview, Some(&alice.token), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(problem["type"], "urn:shipsure:problem:not-ready");
+    shipsure_db::sqlx::query("UPDATE builder_sessions SET state = 'running'")
+        .execute(&h.admin)
+        .await
+        .expect("running");
+    let (status, link) = call(&srv, Method::POST, &preview, Some(&alice.token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let url = link["url"].as_str().expect("url");
+    let token = url
+        .strip_prefix("https://preview.example.test/_shipsure/enter?token=")
+        .expect("preview origin");
+    let grant = PreviewKeys::new(&key)
+        .expect("key")
+        .verify(Kind::Enter, token, u64::try_from(time_now()).expect("now"))
+        .expect("valid token");
+    assert_eq!(grant.session, sid);
+    assert_eq!(grant.user, alice.id.as_str());
+
+    // Another workspace: alice's session does not exist there, and naming
+    // alice's workspace is refused at the gate.
+    for (path, method) in [
+        (
+            format!("/v1/workspaces/{bob_ws}/sessions/{sid}"),
+            Method::GET,
+        ),
+        (
+            format!("/v1/workspaces/{bob_ws}/sessions/{sid}/preview"),
+            Method::POST,
+        ),
+        (
+            format!("/v1/workspaces/{bob_ws}/sessions/{sid}/stop"),
+            Method::POST,
+        ),
+    ] {
+        let (status, _) = call(&srv, method, &path, Some(&bob.token), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+    }
+    let (status, _) = call(
+        &srv,
+        Method::GET,
+        &format!("/v1/workspaces/{id}/sessions/{sid}"),
+        Some(&bob.token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(
+        &srv,
+        Method::POST,
+        &format!("/v1/workspaces/{bob_ws}/projects/{project}/sessions"),
+        Some(&bob.token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "another workspace's project");
+
+    // Alice reads and stops her own.
+    let (status, got) = call(
+        &srv,
+        Method::GET,
+        &format!("/v1/workspaces/{id}/sessions/{sid}"),
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(got["state"], "running");
+    let (status, _) = call(
+        &srv,
+        Method::POST,
+        &format!("/v1/workspaces/{id}/sessions/{sid}/stop"),
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(
+        h.count("SELECT count(*) FROM outbox WHERE topic = 'session.stop'")
+            .await,
+        1
+    );
+
+    // Without preview settings, links are unavailable.
+    let srv = atest::init_service(app(h.state.clone())).await;
+    let (status, _) = call(&srv, Method::POST, &preview, Some(&alice.token), None).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[cfg(test)]
+fn time_now() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_secs()
+        .into()
 }

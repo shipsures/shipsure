@@ -15,6 +15,10 @@ variable "images" {
     worker    = string
     web       = string
     collector = string
+    # Decision 0041.
+    egress_proxy  = string
+    preview_proxy = string
+    sandbox       = string
   })
 
   validation {

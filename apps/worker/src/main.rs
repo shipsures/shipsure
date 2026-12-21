@@ -12,6 +12,7 @@ use shipsure_providers_aws::SqsQueue;
 use shipsure_worker::{
     PlatformHandler, consume_once, queue_ping, relay_once,
     repositories::{self, Repositories},
+    sessions::{self, Sessions},
     templates::Templates,
 };
 use tokio::sync::watch;
@@ -38,6 +39,25 @@ enum StartupError {
     Templates(#[from] shipsure_worker::templates::TemplateError),
     #[error("GitHub check failed: {0}")]
     GitHubCheck(String),
+}
+
+/// The sandbox runtime, where one is configured (`SANDBOX_CLUSTER` and
+/// friends, decision 0041).
+async fn sandboxes() -> Option<Arc<dyn sessions::SandboxRuntime>> {
+    let cluster = env::var("SANDBOX_CLUSTER").ok().filter(|c| !c.is_empty())?;
+    let config = shipsure_providers_aws::EcsSandboxConfig {
+        cluster,
+        task_definition: env::var("SANDBOX_TASK_DEFINITION").ok()?,
+        subnets: env::var("SANDBOX_SUBNETS")
+            .ok()?
+            .split(',')
+            .map(str::to_owned)
+            .collect(),
+        security_group: env::var("SANDBOX_SECURITY_GROUP").ok()?,
+    };
+    Some(Arc::new(
+        shipsure_providers_aws::EcsSandboxes::from_env(config).await,
+    ))
 }
 
 /// The GitHub App client, if the owner has stored the App's key
@@ -82,6 +102,7 @@ fn var_or<T: std::str::FromStr>(name: &'static str, default: T) -> Result<T, Sta
 }
 
 const IDLE: Duration = Duration::from_secs(2);
+const REAP_EVERY: Duration = Duration::from_secs(30);
 const BACKOFF: Duration = Duration::from_secs(5);
 const LONG_POLL: Duration = Duration::from_secs(20);
 
@@ -130,6 +151,17 @@ async fn consume_loop(
             }
             _ = stop.changed() => {}
         }
+    }
+}
+
+async fn reap_loop(pool: PgPool, sessions: Sessions, mut stop: watch::Receiver<bool>) {
+    while !*stop.borrow() {
+        match sessions.reap(&pool).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(ended = n, "reaper ended sessions"),
+            Err(error) => tracing::warn!(%error, "reaper failed"),
+        }
+        tokio::select! { () = tokio::time::sleep(REAP_EVERY) => {}, _ = stop.changed() => {} }
     }
 }
 
@@ -230,15 +262,40 @@ async fn main() -> Result<(), StartupError> {
             Err(StartupError::GitHubCheck(format!("{report:?}")))
         };
     }
+    // `shipsure-worker github-cleanup`: a one-off task the deploy runs after
+    // the browser tests: deletes this environment's `e2e-` repositories.
+    if env::args().nth(1).as_deref() == Some("github-cleanup") {
+        let gh = github().await.ok_or_else(|| {
+            StartupError::GitHubCheck("the GitHub App key is not stored".to_owned())
+        })?;
+        let environment = var("ENVIRONMENT")?;
+        let deleted = sessions::cleanup_test_repositories(&gh, &environment)
+            .await
+            .map_err(|e| StartupError::GitHubCheck(e.to_string()))?;
+        tracing::info!(count = deleted.len(), ?deleted, "test repositories deleted");
+        return Ok(());
+    }
+    let mut repositories = Repositories::new(github().await, templates()?);
+    if let Ok(environment) = env::var("ENVIRONMENT") {
+        repositories = repositories.tagged(&environment);
+    }
+    let sessions = sandboxes()
+        .await
+        .map(|runtime| Sessions::new(runtime, repositories.github()));
+    if sessions.is_none() {
+        tracing::warn!("no sandbox runtime configured: builder sessions cannot start");
+    }
     let handler = PlatformHandler {
         pool: pool.clone(),
-        repositories: Repositories::new(github().await, templates()?),
+        repositories,
+        sessions: sessions.clone(),
     };
     let queue = Arc::new(SqsQueue::from_env(var("QUEUE_URL")?).await);
     let bind: String = var_or("HEALTH_BIND_ADDR", "0.0.0.0:8081".to_owned())?;
 
     let (stop_tx, stop_rx) = watch::channel(false);
     let relay = tokio::spawn(relay_loop(pool.clone(), queue.clone(), stop_rx.clone()));
+    let reap = sessions.map(|s| tokio::spawn(reap_loop(pool.clone(), s, stop_rx.clone())));
     let consume = tokio::spawn(consume_loop(pool.clone(), queue, handler, stop_rx));
 
     let health_pool = web::Data::new(pool);
@@ -264,6 +321,9 @@ async fn main() -> Result<(), StartupError> {
     // work finish.
     let _ = stop_tx.send(true);
     let _ = tokio::join!(relay, consume);
+    if let Some(reap) = reap {
+        let _ = reap.await;
+    }
     tracing::info!("stopped");
     Ok(())
 }

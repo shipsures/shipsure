@@ -8,6 +8,7 @@ use std::time::Duration;
 pub use sqlx;
 pub use sqlx::PgPool;
 
+pub mod builder;
 pub mod outbox;
 pub mod sessions;
 pub mod tenancy;

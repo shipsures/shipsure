@@ -6,6 +6,8 @@
 
 pub mod directory;
 pub mod queue;
+pub mod sandbox;
 
 pub use directory::{AdminStatus, Directory, DirectoryError, Invited};
 pub use queue::{Queue, QueueError, QueueMessage};
+pub use sandbox::{SandboxAddress, SandboxError, SandboxSpec, SandboxState, Sandboxes};

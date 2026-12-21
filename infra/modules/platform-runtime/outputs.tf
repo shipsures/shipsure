@@ -28,10 +28,25 @@ output "migrate_network" {
 
 output "services" {
   description = "ECS service names."
-  value       = [for s in aws_ecs_service.this : s.name]
+  value       = concat([for s in aws_ecs_service.this : s.name], [for s in aws_ecs_service.proxy : s.name])
 }
 
 output "user_pool_id" {
   description = "The environment's Cognito user pool (for the deploy check's test user)."
   value       = var.base.user_pool_id
+}
+
+output "preview_url" {
+  description = "The preview proxy's own address (decision 0041)."
+  value       = local.preview_origin
+}
+
+output "sandbox_check" {
+  description = "The deploy's sandbox check (decision 0041): task definition, cluster and network."
+  value = {
+    task_definition = aws_ecs_task_definition.sandbox_check.arn
+    cluster         = aws_ecs_cluster.sandbox.name
+    subnets         = local.sandbox_subnets
+    security_groups = [aws_security_group.sandbox.id]
+  }
 }

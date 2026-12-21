@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.repository, p.web_kind, s.working_branch, s.state, s.sandbox\n         FROM builder_sessions s JOIN projects p ON p.workspace_id = s.workspace_id AND p.id = s.project_id\n         WHERE s.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "repository",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects",
+            "name": "repository"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "web_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects",
+            "name": "web_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "working_branch",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "builder_sessions",
+            "name": "working_branch"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "builder_sessions",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "sandbox",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "builder_sessions",
+            "name": "sandbox"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "f9d3900c0766fcb04981c6212af9bded6d2ad6bd96aec8e5e5ff2243d5f1e835"
+}

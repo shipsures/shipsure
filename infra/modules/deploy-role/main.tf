@@ -128,6 +128,51 @@ data "aws_iam_policy_document" "runtime_boundary" {
     }
   }
 
+  # Builder sandboxes (decision 0041): the worker starts and stops tasks in
+  # this environment's sandbox cluster from the sandbox task definition and
+  # passes only the sandbox execution role (sandboxes have no task role);
+  # the preview proxy finds a session's task. Nothing else in ECS.
+  statement {
+    sid       = "StartThisEnvironmentsSandboxes"
+    actions   = ["ecs:RunTask"]
+    resources = ["arn:${local.partition}:ecs:${local.region}:${local.account}:task-definition/${local.prefix}-sandbox:*"]
+    condition {
+      test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = ["arn:${local.partition}:ecs:${local.region}:${local.account}:cluster/${local.prefix}-sandbox"]
+    }
+  }
+
+  statement {
+    sid     = "ManageThisEnvironmentsSandboxTasks"
+    actions = ["ecs:StopTask", "ecs:DescribeTasks", "ecs:TagResource"]
+    resources = [
+      "arn:${local.partition}:ecs:${local.region}:${local.account}:task/${local.prefix}-sandbox/*",
+    ]
+  }
+
+  statement {
+    sid       = "ListThisEnvironmentsSandboxTasks"
+    actions   = ["ecs:ListTasks"]
+    resources = ["arn:${local.partition}:ecs:${local.region}:${local.account}:container-instance/${local.prefix}-sandbox/*"]
+    condition {
+      test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = ["arn:${local.partition}:ecs:${local.region}:${local.account}:cluster/${local.prefix}-sandbox"]
+    }
+  }
+
+  statement {
+    sid       = "PassTheSandboxExecutionRole"
+    actions   = ["iam:PassRole"]
+    resources = ["arn:${local.partition}:iam::${local.account}:role${local.runtime_role_path}${local.prefix}-sandbox-execution"]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+
   statement {
     sid       = "UseThisEnvironmentsBucket"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"]
@@ -196,6 +241,7 @@ data "aws_iam_policy_document" "deploy" {
       "sqs:*",
       "kms:*",
       "secretsmanager:*",
+      "route53resolver:*",
       "tag:GetResources",
     ]
     resources = ["*"]

@@ -55,12 +55,18 @@ export const CreatedInvitation = z.object({
 });
 export const TesterInvited = z.object({ status: z.enum(["invited", "already_exists"]) });
 
-/** What an API call came to. `refused` carries the status (400, 403, 404, 409, 429). */
+/**
+ * What an API call came to. `refused` carries the status (400, 403, 404,
+ * 409, 429) and, when the API names one, the problem type (RFC 9457), for
+ * example `urn:shipsure:problem:sandbox-limit`.
+ */
 export type ApiResult<T> =
   | { kind: "ok"; status: number; data: T }
   | { kind: "signed-out" }
-  | { kind: "refused"; status: number }
+  | { kind: "refused"; status: number; problem?: string | undefined }
   | { kind: "unavailable" };
+
+const ProblemType = z.object({ type: z.string().max(200) });
 
 export type CallOptions<T> = {
   /** The browser's session id; without it the call is not made. */
@@ -103,7 +109,15 @@ export async function callApi<T = null>(
     });
     if (response.status === 401) return { kind: "signed-out" };
     if (response.status >= 500) return { kind: "unavailable" };
-    if (!response.ok) return { kind: "refused", status: response.status };
+    if (!response.ok) {
+      const problem = ProblemType.safeParse(await response.json().catch(() => null));
+      return {
+        kind: "refused",
+        status: response.status,
+        problem:
+          problem.success && problem.data.type !== "about:blank" ? problem.data.type : undefined,
+      };
+    }
     if (!options.schema) return { kind: "ok", status: response.status, data: null as T };
     const parsed = options.schema.safeParse(await response.json());
     return parsed.success
@@ -161,3 +175,15 @@ export const Project = z.object({
 });
 export type Project = z.infer<typeof Project>;
 export const ProjectPage = z.object({ items: z.array(Project), next: z.string().nullish() });
+
+// --- Builder sessions and previews (M1.6) -----------------------------------
+
+export const Session = z.object({
+  id: Id,
+  project_id: Id,
+  state: z.enum(["starting", "running", "paused", "stopped", "failed"]),
+  stop_reason: z.string().max(40).nullish(),
+  created_at: z.string().max(40),
+});
+export type Session = z.infer<typeof Session>;
+export const PreviewLink = z.object({ url: z.string().url().max(1000) });

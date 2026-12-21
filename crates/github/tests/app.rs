@@ -199,6 +199,29 @@ async fn handle(fake: web::Data<Fake>, req: HttpRequest, body: web::Bytes) -> Ht
             HttpResponse::Created().json(json!({}))
         }
         ("DELETE", "/repos/apps-org/shop") => HttpResponse::NoContent().finish(),
+        ("POST", "/repos/apps-org/shop/git/refs") => {
+            if json["ref"] == "refs/heads/work/ses_01jq0000000000000000000009" {
+                HttpResponse::UnprocessableEntity()
+                    .json(json!({ "message": "Reference already exists" }))
+            } else {
+                HttpResponse::Created().json(json!({}))
+            }
+        }
+        ("PUT", "/repos/apps-org/shop/topics") => {
+            HttpResponse::Ok().json(json!({ "names": json["names"] }))
+        }
+        ("GET", "/orgs/apps-org/repos") => {
+            let page = req.query_string().contains("page=1");
+            if page {
+                HttpResponse::Ok().json(json!([
+                    { "name": "e2e-butik-1a2b3c4d", "topics": ["shipsure-staging"] },
+                    { "name": "kundapp-1a2b3c4d", "topics": ["shipsure-dev"] },
+                    { "name": "untagged" }
+                ]))
+            } else {
+                HttpResponse::Ok().json(json!([]))
+            }
+        }
         _ => HttpResponse::NotFound().json(json!({ "message": "Not Found" })),
     }
 }
@@ -343,4 +366,51 @@ async fn bad_names_paths_and_unreachable_github_are_errors() {
     assert!(dead.create_repository("shop", "x").await.is_err());
     assert!(started.elapsed() < Duration::from_secs(15));
     let _ = Arc::new(());
+}
+
+/// Work branches, topics and the listing used by the clean-up (M1.6).
+#[actix_web::test]
+async fn work_branches_topics_and_listing() {
+    let fake = web::Data::new(Fake::default());
+    let base = start(fake.clone());
+    let (pem, _) = app_key();
+    let gh = GitHub::with_api(&base, "apps-org", credentials(&pem), false).expect("client");
+    gh.create_branch("shop", "work/ses_01jq0000000000000000000001")
+        .await
+        .expect("new branch");
+    gh.create_branch("shop", "work/ses_01jq0000000000000000000009")
+        .await
+        .expect("existing branch is fine");
+    for bad in [
+        "main",
+        "work/other",
+        "work/ses_x",
+        "work/ses_01jq0000000000000000000001/../main",
+    ] {
+        assert!(gh.create_branch("shop", bad).await.is_err(), "{bad}");
+    }
+    gh.set_topics("shop", &["shipsure-staging".to_owned()])
+        .await
+        .expect("topics");
+    assert!(
+        gh.set_topics("shop", &["Not Valid".to_owned()])
+            .await
+            .is_err()
+    );
+    let calls = fake.calls.lock().expect("lock").clone();
+    let refs: Vec<&Value> = calls
+        .iter()
+        .filter(|(m, p, _)| m == "POST" && p.ends_with("/git/refs"))
+        .map(|(_, _, b)| b)
+        .collect();
+    assert_eq!(
+        refs[0],
+        &json!({ "ref": "refs/heads/work/ses_01jq0000000000000000000001", "sha": "c0" })
+    );
+    assert_eq!(
+        gh.repositories_with_topic("shipsure-staging")
+            .await
+            .expect("list"),
+        vec!["e2e-butik-1a2b3c4d".to_owned()]
+    );
 }

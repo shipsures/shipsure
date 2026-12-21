@@ -194,6 +194,8 @@ Acceptance
 ### M1.6 Sandbox, egress allow-list and authenticated preview
 
 > **Amended 2026-12-21** ([0034](../decisions/0034-sandboxes-on-fargate.md)): M1.0 found AgentCore refused on this account; sandboxes are Fargate tasks (one per session, no task role) with ECR, S3 and logs endpoints that live with the environment. Findings: [phase-1-spikes.md](phase-1-spikes.md).
+>
+> **Design 2026-12-21** ([0041](../decisions/0041-sandbox-egress-and-preview.md), proposed): the sandbox VPC comes from the bootstrap; DNS Firewall answers only for the allow-list; the preview proxy finds a session's task through ECS; previews of different sessions share one origin until the domain exists.
 
 Deliverables (plan section 8; runtime chosen in M1.0)
 - **`create_sandbox` and friends in `crates/providers/aws`:**

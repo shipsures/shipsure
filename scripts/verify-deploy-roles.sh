@@ -56,6 +56,9 @@ check deny  "open an ECS exec session"                     ecs:ExecuteCommand "*
 check deny  "write to another bucket"                      s3:PutObject "arn:aws:s3:::other-bucket/x"
 check deny  "pass a runtime role to Lambda"                iam:PassRole "${RT}/t" eu-north-1 "$(ctx iam:PassedToService lambda.amazonaws.com)"
 check allow "pass a runtime role to ECS tasks"             iam:PassRole "${RT}/t" eu-north-1 "$(ctx iam:PassedToService ecs-tasks.amazonaws.com)"
+check allow "simulate this environment's runtime roles"    iam:SimulatePrincipalPolicy "${RT}/shipsure-${env_name}-worker"
+check deny  "simulate the deploy role itself"              iam:SimulatePrincipalPolicy "$ROLE"
+check allow "create a DNS Firewall rule group"            route53resolver:CreateFirewallRuleGroup "*"
 check allow "create an ECS cluster"                        ecs:CreateCluster "*"
 check deny  "create an ECS cluster in eu-west-1"           ecs:CreateCluster "*" eu-west-1
 check deny  "create a queue in us-east-1"                  sqs:CreateQueue "*" us-east-1

@@ -193,6 +193,9 @@ jobs:
           docker build --target worker -t shipsure-worker:ci .
           docker build --target web -t shipsure-web:ci .
           docker build --target collector -t shipsure-collector:ci .
+          docker build --target egress-proxy -t shipsure-egress-proxy:ci .
+          docker build --target preview-proxy -t shipsure-preview-proxy:ci .
+          docker build --target sandbox -t shipsure-sandbox:ci .
       - name: Fetch vulnerability database
         run: |
           for attempt in 1 2 3 4 5; do
@@ -204,7 +207,7 @@ jobs:
           exit 1
       - name: SBOM and scan
         run: |
-          for service in api worker web collector; do
+          for service in api worker web collector egress-proxy preview-proxy sandbox; do
             syft scan "docker:shipsure-${service}:ci" -q -o "spdx-json=${RUNNER_TEMP}/${service}.spdx.json"
             grype "sbom:${RUNNER_TEMP}/${service}.spdx.json" --fail-on high -o table
           done

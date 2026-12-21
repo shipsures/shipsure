@@ -38,6 +38,15 @@ pub enum ApiError {
     /// the last owner, or a limit reached).
     #[error("conflict")]
     Conflict,
+    /// The caller already has as many active sandboxes as allowed
+    /// (TM-052). Type `urn:shipsure:problem:sandbox-limit`.
+    #[error("sandbox limit")]
+    SandboxLimit,
+    /// The item is not ready for this yet: a project whose repository is
+    /// still being set up, or a session whose sandbox is not running. Type
+    /// `urn:shipsure:problem:not-ready`.
+    #[error("not ready")]
+    NotReady,
     /// The route's rate limit for this caller is used up.
     #[error("too many requests")]
     TooManyRequests,
@@ -57,6 +66,8 @@ impl ApiError {
             Self::Forbidden => "Forbidden",
             Self::NotFound => "Not Found",
             Self::Conflict => "Conflict",
+            Self::SandboxLimit => "Sandbox limit reached",
+            Self::NotReady => "Not ready yet",
             Self::TooManyRequests => "Too Many Requests",
             Self::Unavailable => "Service Unavailable",
             Self::BadGateway => "Bad Gateway",
@@ -71,7 +82,7 @@ impl ResponseError for ApiError {
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Forbidden => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
-            Self::Conflict => StatusCode::CONFLICT,
+            Self::Conflict | Self::SandboxLimit | Self::NotReady => StatusCode::CONFLICT,
             Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             Self::BadGateway => StatusCode::BAD_GATEWAY,
@@ -83,7 +94,11 @@ impl ResponseError for ApiError {
         HttpResponse::build(status)
             .content_type("application/problem+json")
             .json(Problem {
-                kind: "about:blank",
+                kind: match self {
+                    Self::SandboxLimit => "urn:shipsure:problem:sandbox-limit",
+                    Self::NotReady => "urn:shipsure:problem:not-ready",
+                    _ => "about:blank",
+                },
                 title: self.title(),
                 status: status.as_u16(),
             })

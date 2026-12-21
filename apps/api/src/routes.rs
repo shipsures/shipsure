@@ -27,7 +27,7 @@ use shipsure_domain::{
 
 use crate::{
     AppState, admin, auth::Caller, health, me, openapi, problem::ApiError, projects,
-    ratelimit::Limit, signin, webhooks, workspaces,
+    ratelimit::Limit, sessions, signin, webhooks, workspaces,
 };
 
 /// What the gate found for a route that names a workspace: the caller's
@@ -197,6 +197,34 @@ fn workspace_routes() -> Vec<RouteSpec> {
             permission: Permission::Workspace(Role::Editor),
             limit: Limit::signed_in(20),
             register: |r| r.to(projects::create),
+        },
+        RouteSpec {
+            method: Method::POST,
+            path: "/v1/workspaces/{workspace_id}/projects/{project_id}/sessions",
+            permission: Permission::Workspace(Role::Editor),
+            limit: Limit::signed_in(10),
+            register: |r| r.to(sessions::start),
+        },
+        RouteSpec {
+            method: Method::GET,
+            path: "/v1/workspaces/{workspace_id}/sessions/{session_id}",
+            permission: Permission::Workspace(Role::Editor),
+            limit: Limit::signed_in(240),
+            register: |r| r.to(sessions::get),
+        },
+        RouteSpec {
+            method: Method::POST,
+            path: "/v1/workspaces/{workspace_id}/sessions/{session_id}/preview",
+            permission: Permission::Workspace(Role::Editor),
+            limit: Limit::signed_in(30),
+            register: |r| r.to(sessions::preview),
+        },
+        RouteSpec {
+            method: Method::POST,
+            path: "/v1/workspaces/{workspace_id}/sessions/{session_id}/stop",
+            permission: Permission::Workspace(Role::Editor),
+            limit: Limit::signed_in(30),
+            register: |r| r.to(sessions::stop),
         },
         RouteSpec {
             method: Method::GET,

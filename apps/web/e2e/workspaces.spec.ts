@@ -5,6 +5,11 @@
 // - after accepting, they are a member with the invited role;
 // - the first tester creates a project from the stack recommendation;
 // - nobody can sign up on their own.
+// M1.6 acceptance (second test): a static React and a Next.js project each
+// start a sandbox whose preview loads on its own address; the preview
+// cannot use the builder's cookie; an altered link and a browser without
+// the preview cookie are refused. Test projects are named "E2E …" so the
+// deploy deletes their repositories afterwards (decision 0041 §6).
 // The deploy workflow creates both testers (scripts/e2e-user.sh), as an
 // admin would invite them, and checks that the pool allows no self sign-up.
 import { type Page, expect, test } from "@playwright/test";
@@ -51,7 +56,7 @@ test("a tester creates a workspace and invites a second tester, in Swedish", asy
   // …creates a project from the recommendation (M1.4): an app for
   // signed-in users, so the simpler kind is recommended…
   const newProject = page.getByRole("region", { name: "Nytt projekt" });
-  await newProject.getByLabel("Namn på projektet").fill("Bokningar");
+  await newProject.getByLabel("Namn på projektet").fill("E2E Bokningar");
   await newProject.getByRole("radio", { name: "Nej" }).check();
   await newProject.getByRole("button", { name: "Visa rekommendation" }).click();
   await expect(
@@ -64,7 +69,7 @@ test("a tester creates a workspace and invites a second tester, in Swedish", asy
   await expect(
     page
       .getByRole("region", { name: "Projekt", exact: true })
-      .getByText("Bokningar (för inloggade användare)"),
+      .getByText("E2E Bokningar (för inloggade användare)"),
   ).toBeVisible();
 
   // …and invites the second as an editor.
@@ -101,5 +106,116 @@ test("a tester creates a workspace and invites a second tester, in Swedish", asy
   await page.getByRole("button", { name: "Gå med i arbetsytan" }).click();
   // Next.js adds an empty route-announcer alert to every page; match by text.
   await expect(page.getByText("Inbjudan fungerar inte längre. Be om en ny.")).toBeVisible();
+  await signOut(page);
+});
+
+const PUBLIC_PAGES =
+  "Ska personer som inte är inloggade kunna se sidor i appen, till exempel en butik, en meny eller en informationssida?";
+const FOUND_ON_GOOGLE =
+  "Är det viktigt att de sidorna hittas på Google, ser bra ut när de delas som länk och laddas snabbt för nya besökare?";
+
+async function createProject(page: Page, name: string, server: boolean) {
+  const newProject = page.getByRole("region", { name: "Nytt projekt" });
+  await newProject.getByLabel("Namn på projektet").fill(name);
+  if (server) {
+    await newProject
+      .getByRole("group", { name: PUBLIC_PAGES })
+      .getByRole("radio", { name: "Ja" })
+      .check();
+    await newProject
+      .getByRole("group", { name: FOUND_ON_GOOGLE })
+      .getByRole("radio", { name: "Ja" })
+      .check();
+  } else {
+    await newProject
+      .getByRole("group", { name: PUBLIC_PAGES })
+      .getByRole("radio", { name: "Nej" })
+      .check();
+  }
+  await newProject.getByRole("button", { name: "Visa rekommendation" }).click();
+  await newProject.getByRole("button", { name: "Använd rekommendationen" }).click();
+  const kind = server ? "med sidor som visas direkt för alla" : "för inloggade användare";
+  await expect(
+    page.getByRole("region", { name: "Projekt", exact: true }).getByText(`${name} (${kind})`),
+  ).toBeVisible();
+}
+
+async function previewProject(page: Page, name: string, builderOrigin: string) {
+  const row = page.getByRole("group", { name: `Starta förhandsvisning: ${name}` });
+  // The project's repository is created in the background; until it is
+  // ready (or while the previous sandbox is still stopping) a start is
+  // refused, so try again.
+  await expect(async () => {
+    await row.getByRole("button", { name: "Starta förhandsvisning" }).click();
+    await expect(row.getByText("Förhandsvisningen startar.")).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 300_000, intervals: [10_000] });
+  await expect(row.getByText("Förhandsvisningen är igång.")).toBeVisible({ timeout: 15 * 60_000 });
+
+  let enterUrl = "";
+  const remember = (request: { url(): string }) => {
+    if (request.url().includes("/_shipsure/enter?token=")) enterUrl = request.url();
+  };
+  page.context().on("request", remember);
+  const opened = page.context().waitForEvent("page");
+  await row.getByRole("button", { name: "Öppna förhandsvisningen" }).click();
+  const preview = await opened;
+  // The proxy's own page reloads itself until the development server answers.
+  await expect(preview).toHaveTitle("App", { timeout: 5 * 60_000 });
+  page.context().off("request", remember);
+  const previewOrigin = new URL(preview.url()).origin;
+  expect(previewOrigin, "the preview has its own address").not.toBe(builderOrigin);
+  expect(enterUrl).not.toBe("");
+
+  // The preview cannot send the builder's cookie: a request from the
+  // preview to the builder carries none, while the builder's own does.
+  const cookies: string[] = [];
+  await page.context().route(`${builderOrigin}/v1/me`, async (route) => {
+    cookies.push((await route.request().allHeaders())["cookie"] ?? "");
+    await route.continue();
+  });
+  const probe = (url: string) =>
+    fetch(url, { credentials: "include", mode: "no-cors" }).then(
+      () => undefined,
+      () => undefined,
+    );
+  await page.evaluate(probe, `${builderOrigin}/v1/me`);
+  await preview.evaluate(probe, `${builderOrigin}/v1/me`);
+  await expect.poll(() => cookies.length).toBe(2);
+  expect(cookies[0], "the builder's own request is signed in").toContain(
+    "__Host-shipsure_session=",
+  );
+  expect(cookies[1], "the preview's request carries no builder cookie").not.toContain(
+    "__Host-shipsure_session",
+  );
+  await page.context().unroute(`${builderOrigin}/v1/me`);
+
+  // An altered link is refused, and so is a browser without the preview
+  // cookie.
+  const stranger = await page.context().browser()!.newContext();
+  const other = await stranger.newPage();
+  const altered = enterUrl.replace(/.$/, (c) => (c === "A" ? "B" : "A"));
+  await other.goto(altered);
+  await expect(other.getByText("Öppna förhandsvisningen från byggaren igen.")).toBeVisible();
+  await other.goto(`${previewOrigin}/`);
+  await expect(other.getByText("Öppna förhandsvisningen från byggaren igen.")).toBeVisible();
+  await stranger.close();
+  await preview.close();
+
+  await row.getByRole("button", { name: "Stoppa förhandsvisningen" }).click();
+  await expect(row.getByText("Förhandsvisningen är stoppad.")).toBeVisible();
+}
+
+test("a tester previews a static and a server project, in Swedish", async ({ page }) => {
+  test.setTimeout(45 * 60_000);
+  const first = { email: required("E2E_EMAIL"), password: required("E2E_PASSWORD") };
+  await signIn(page, first.email, first.password);
+  await page.getByLabel("Namn på arbetsytan").fill(`Förhandsvisning ${Date.now()}`);
+  await page.getByRole("button", { name: "Skapa arbetsyta" }).click();
+  await page.waitForURL(/\/workspaces\/ws_[0-9a-z]{26}$/);
+  const builderOrigin = new URL(page.url()).origin;
+  await createProject(page, "E2E Butik", false);
+  await createProject(page, "E2E Nyheter", true);
+  await previewProject(page, "E2E Butik", builderOrigin);
+  await previewProject(page, "E2E Nyheter", builderOrigin);
   await signOut(page);
 });

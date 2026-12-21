@@ -10,9 +10,11 @@ import { redirect } from "next/navigation";
 import {
   type AnswerValue,
   CreatedInvitation,
+  PreviewLink,
   Project,
   RecommendationView,
   type RoleName,
+  Session,
   TesterInvited,
   Workspace,
   callApi,
@@ -229,4 +231,98 @@ export async function createProject(
     ok: false,
     message: t(ctx.locale, refusal(result.status, { 400: "invalidName", 409: "projectExists" })),
   };
+}
+
+// --- Builder sessions and previews (M1.6) -----------------------------------
+
+export type PreviewState =
+  { ok: true; session: string; state: Session["state"] } | { ok: false; message: string };
+
+function sessionRefusal(locale: Parameters<typeof t>[0], status: number, problem?: string): string {
+  if (problem === "urn:shipsure:problem:sandbox-limit") return t(locale, "previewLimit");
+  if (problem === "urn:shipsure:problem:not-ready") return t(locale, "previewNotReady");
+  return t(locale, refusal(status, {}));
+}
+
+/** Start a builder session (and its sandbox) on a project. */
+export async function startPreview(workspace: string, project: string): Promise<PreviewState> {
+  const ctx = await requestContext();
+  if (!ID.test(workspace) || !ID.test(project))
+    return { ok: false, message: t(ctx.locale, "notAllowed") };
+  const result = await callApi(
+    ctx.apiBase,
+    `/v1/workspaces/${workspace}/projects/${project}/sessions`,
+    {
+      sessionId: ctx.sessionId,
+      method: "POST",
+      origin: ctx.origin,
+      schema: Session,
+    },
+  );
+  if (result.kind === "ok") return { ok: true, session: result.data.id, state: result.data.state };
+  if (result.kind === "signed-out") return { ok: false, message: t(ctx.locale, "signedOut") };
+  if (result.kind === "unavailable") return { ok: false, message: t(ctx.locale, "unavailable") };
+  return { ok: false, message: sessionRefusal(ctx.locale, result.status, result.problem) };
+}
+
+/** A session's state. Asking counts as activity (idle sandboxes stop). */
+export async function previewState(workspace: string, session: string): Promise<PreviewState> {
+  const ctx = await requestContext();
+  if (!ID.test(workspace) || !ID.test(session))
+    return { ok: false, message: t(ctx.locale, "notAllowed") };
+  const result = await callApi(ctx.apiBase, `/v1/workspaces/${workspace}/sessions/${session}`, {
+    sessionId: ctx.sessionId,
+    schema: Session,
+  });
+  if (result.kind === "ok") return { ok: true, session: result.data.id, state: result.data.state };
+  if (result.kind === "signed-out") return { ok: false, message: t(ctx.locale, "signedOut") };
+  if (result.kind === "unavailable") return { ok: false, message: t(ctx.locale, "unavailable") };
+  return { ok: false, message: sessionRefusal(ctx.locale, result.status, result.problem) };
+}
+
+/** A five-minute link to the preview, for this user only. */
+export async function previewLink(
+  workspace: string,
+  session: string,
+): Promise<{ ok: true; url: string } | { ok: false; message: string }> {
+  const ctx = await requestContext();
+  if (!ID.test(workspace) || !ID.test(session))
+    return { ok: false, message: t(ctx.locale, "notAllowed") };
+  const result = await callApi(
+    ctx.apiBase,
+    `/v1/workspaces/${workspace}/sessions/${session}/preview`,
+    {
+      sessionId: ctx.sessionId,
+      method: "POST",
+      origin: ctx.origin,
+      schema: PreviewLink,
+    },
+  );
+  if (result.kind === "ok") return { ok: true, url: result.data.url };
+  if (result.kind === "signed-out") return { ok: false, message: t(ctx.locale, "signedOut") };
+  if (result.kind === "unavailable") return { ok: false, message: t(ctx.locale, "unavailable") };
+  return { ok: false, message: sessionRefusal(ctx.locale, result.status, result.problem) };
+}
+
+/** Stop a session's sandbox. */
+export async function stopPreview(
+  workspace: string,
+  session: string,
+): Promise<{ ok: boolean; message?: string }> {
+  const ctx = await requestContext();
+  if (!ID.test(workspace) || !ID.test(session))
+    return { ok: false, message: t(ctx.locale, "notAllowed") };
+  const result = await callApi(
+    ctx.apiBase,
+    `/v1/workspaces/${workspace}/sessions/${session}/stop`,
+    {
+      sessionId: ctx.sessionId,
+      method: "POST",
+      origin: ctx.origin,
+    },
+  );
+  if (result.kind === "ok") return { ok: true };
+  if (result.kind === "signed-out") return { ok: false, message: t(ctx.locale, "signedOut") };
+  if (result.kind === "unavailable") return { ok: false, message: t(ctx.locale, "unavailable") };
+  return { ok: false, message: sessionRefusal(ctx.locale, result.status, result.problem) };
 }

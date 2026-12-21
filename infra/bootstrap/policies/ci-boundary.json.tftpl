@@ -37,6 +37,12 @@
       "Resource": "arn:${partition}:iam::${account}:role/shipsure-runtime/*"
     },
     {
+      "Sid": "AllowSimulatingRuntimeRolesOnly",
+      "Effect": "Allow",
+      "Action": "iam:SimulatePrincipalPolicy",
+      "Resource": "arn:${partition}:iam::${account}:role/shipsure-runtime/*"
+    },
+    {
       "Sid": "AllowPassingRuntimeRolesToEcsOnly",
       "Effect": "Allow",
       "Action": "iam:PassRole",

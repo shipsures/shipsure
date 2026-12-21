@@ -26,6 +26,7 @@ PATTERNS = {
         "ecr:Delete*", "ecr:Put*", "ecr:Set*",
         "cloudfront:Delete*", "cloudfront:Update*",
         "wafv2:Delete*", "wafv2:Update*",
+        "route53resolver:Delete*", "route53resolver:Update*", "route53resolver:Disassociate*",
     ],
     "data_and_identity": [
         "rds:Delete*", "rds:Modify*", "rds:Stop*", "rds:Reboot*",

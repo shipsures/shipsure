@@ -12,7 +12,7 @@ locals {
   partition    = data.aws_partition.current.partition
   role_path    = "/shipsure-runtime/${var.environment}/"
   boundary_arn = "arn:${local.partition}:iam::${local.account}:policy/shipsure-${var.environment}-runtime-boundary"
-  log_groups   = toset(["api", "worker", "web", "migrate", "github-check"])
+  log_groups   = toset(["api", "worker", "web", "migrate", "github-check", "egress-proxy", "preview-proxy", "sandbox", "sandbox-check"])
   secret_arns  = { for k, s in aws_secretsmanager_secret.this : k => s.arn }
   db_host      = aws_db_instance.this.address
   common_db_env = [
@@ -240,10 +240,12 @@ locals {
         { name = "PUBLIC_ORIGIN", value = local.public_origin },
         { name = "AWS_REGION", value = local.region },
         { name = "GITHUB_WEBHOOK_SECRET_ID", value = lookup(var.base.github_secret_arns, "github-webhook", "") },
+        { name = "PREVIEW_ORIGIN", value = local.preview_origin },
       ], local.otel_env)
       secrets = [
         { name = "DB_PASSWORD", valueFrom = local.secret_arns["db-app"] },
         { name = "COGNITO_CLIENT_SECRET", valueFrom = local.secret_arns["cognito-client"] },
+        { name = "PREVIEW_KEY", valueFrom = local.secret_arns["preview-key"] },
       ]
       healthCheck = { command = ["/usr/local/bin/shipsure-api", "healthcheck"], interval = 30, timeout = 5, retries = 3, startPeriod = 10 }
     })
@@ -259,6 +261,12 @@ locals {
         { name = "GITHUB_ORG", value = var.github_org },
         { name = "GITHUB_APP_SECRET", value = lookup(var.base.github_secret_arns, "github-app", "") },
         { name = "TEMPLATES_DIR", value = "/usr/share/shipsure/templates" },
+        { name = "ENVIRONMENT", value = var.environment },
+        # Builder sandboxes (decision 0041).
+        { name = "SANDBOX_CLUSTER", value = aws_ecs_cluster.sandbox.name },
+        { name = "SANDBOX_TASK_DEFINITION", value = aws_ecs_task_definition.sandbox.arn_without_revision },
+        { name = "SANDBOX_SUBNETS", value = join(",", local.sandbox_subnets) },
+        { name = "SANDBOX_SECURITY_GROUP", value = aws_security_group.sandbox.id },
       ], local.otel_env)
       secrets     = [{ name = "DB_PASSWORD", valueFrom = local.secret_arns["db-app"] }]
       healthCheck = { command = ["/usr/local/bin/shipsure-worker", "healthcheck"], interval = 30, timeout = 5, retries = 3, startPeriod = 10 }
@@ -285,6 +293,7 @@ locals {
       command   = ["github-check"]
       environment = [
         { name = "AWS_REGION", value = local.region },
+        { name = "ENVIRONMENT", value = var.environment },
         { name = "GITHUB_ORG", value = var.github_org },
         { name = "GITHUB_APP_SECRET", value = lookup(var.base.github_secret_arns, "github-app", "") },
         { name = "TEMPLATES_DIR", value = "/usr/share/shipsure/templates" },

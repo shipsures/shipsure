@@ -12,6 +12,7 @@ pub mod problem;
 pub mod projects;
 pub mod ratelimit;
 pub mod routes;
+pub mod sessions;
 pub mod signin;
 pub mod webhooks;
 pub mod workspaces;
@@ -44,6 +45,10 @@ pub struct AppState {
     pub directory: Arc<dyn shipsure_providers::Directory>,
     /// The GitHub App's webhook secret; `None` refuses every delivery.
     pub github_webhook_secret: Option<Arc<Vec<u8>>>,
+    /// The preview origin and signing key; `None` makes previews unavailable.
+    pub preview: Option<Arc<sessions::PreviewConfig>>,
+    /// Most active sandboxes per tester (decision 0041: one).
+    pub sandbox_limit: i64,
 }
 
 impl std::fmt::Debug for AppState {

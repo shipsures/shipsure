@@ -1,0 +1,321 @@
+//! The preview proxy (TM-007, TM-011, TM-049): only a valid token for a
+//! session reaches that session's sandbox; expired, altered and foreign
+//! tokens are refused; addresses outside the sandbox subnets (metadata,
+//! loopback, other ranges) are never forwarded to; another session's
+//! sandbox is never reached; the preview cookie is host-only, HttpOnly and
+//! Secure, and is never passed on to the app.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::{
+    collections::HashMap,
+    net::Ipv4Addr,
+    sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use actix_web::{App, HttpResponse, HttpServer, http::StatusCode, test, web};
+use shipsure_domain::{
+    net::Cidr,
+    preview::{COOKIE_NAME, Kind, PreviewKeys},
+};
+use shipsure_preview_proxy::{Locate, Proxy, configure};
+use shipsure_providers::sandbox::{SandboxAddress, SandboxError};
+
+const SES_A: &str = "ses_01jq0000000000000000000000";
+const SES_B: &str = "ses_01jq0000000000000000000001";
+const SES_META: &str = "ses_01jq0000000000000000000002";
+const SES_LOOP_PORT: &str = "ses_01jq0000000000000000000003";
+const USR: &str = "usr_01jq0000000000000000000000";
+const KEY: [u8; 32] = [9; 32];
+
+#[derive(Clone)]
+struct Fixed(Arc<HashMap<&'static str, SandboxAddress>>);
+
+impl Locate for Fixed {
+    async fn locate(&self, session: &str) -> Result<Option<SandboxAddress>, SandboxError> {
+        Ok(self.0.get(session).copied())
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+/// A stand-in development server on 127.0.0.1:<port> that records what it
+/// was sent.
+async fn dev_server(port: u16) -> Arc<Mutex<Vec<(String, String, String)>>> {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let server = HttpServer::new(move || {
+        let log = log.clone();
+        App::new().default_service(web::route().to(move |req: actix_web::HttpRequest| {
+            let log = log.clone();
+            async move {
+                let header = |n: &str| {
+                    req.headers()
+                        .get(n)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("")
+                        .to_owned()
+                };
+                log.lock()
+                    .unwrap()
+                    .push((req.path().to_owned(), header("host"), header("cookie")));
+                HttpResponse::Ok()
+                    .insert_header(("set-cookie", format!("{COOKIE_NAME}=stolen; Path=/")))
+                    .insert_header(("set-cookie", "app=1; Path=/"))
+                    .body("<title>App</title>")
+            }
+        }))
+    })
+    .bind(("127.0.0.1", port))
+    .unwrap()
+    .workers(1)
+    .run();
+    tokio::spawn(server);
+    seen
+}
+
+fn proxy_with(
+    locations: HashMap<&'static str, SandboxAddress>,
+    cidr: &str,
+) -> web::Data<Proxy<Fixed>> {
+    web::Data::new(
+        Proxy::new(
+            "preview.example.test".to_owned(),
+            PreviewKeys::new(&KEY).unwrap(),
+            vec![Cidr::parse(cidr).unwrap()],
+            Fixed(Arc::new(locations)),
+        )
+        .unwrap(),
+    )
+}
+
+fn cookie_for(session: &str) -> String {
+    PreviewKeys::new(&KEY)
+        .unwrap()
+        .issue(Kind::Cookie, session, USR, now())
+        .unwrap()
+}
+
+#[actix_web::test]
+async fn entry_sets_a_host_only_cookie_and_refuses_bad_tokens() {
+    let app = test::init_service(
+        App::new()
+            .app_data(proxy_with(HashMap::new(), "127.0.0.0/8"))
+            .configure(configure::<Fixed>),
+    )
+    .await;
+    let keys = PreviewKeys::new(&KEY).unwrap();
+    let token = keys.issue(Kind::Enter, SES_A, USR, now()).unwrap();
+    let res = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri(&format!("/_shipsure/enter?token={token}"))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::SEE_OTHER);
+    assert_eq!(res.headers().get("location").unwrap(), "/");
+    assert_eq!(res.headers().get("referrer-policy").unwrap(), "no-referrer");
+    let set = res
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        set.starts_with(&format!("{COOKIE_NAME}=v1.cookie.{SES_A}.")),
+        "{set}"
+    );
+    for attribute in ["HttpOnly", "Secure", "SameSite=Lax", "Path=/"] {
+        assert!(set.contains(attribute), "{attribute} missing in {set}");
+    }
+    assert!(
+        !set.contains("Domain="),
+        "the cookie must be host-only: {set}"
+    );
+
+    let expired = keys.issue(Kind::Enter, SES_A, USR, now() - 3600).unwrap();
+    let altered = token.replace(SES_A, SES_B);
+    let foreign = PreviewKeys::new(&[1; 32])
+        .unwrap()
+        .issue(Kind::Enter, SES_A, USR, now())
+        .unwrap();
+    let cookie_kind = keys.issue(Kind::Cookie, SES_A, USR, now()).unwrap();
+    for bad in [
+        expired,
+        altered,
+        foreign,
+        cookie_kind,
+        "nonsense".to_owned(),
+    ] {
+        let res = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!("/_shipsure/enter?token={bad}"))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "{bad}");
+        assert!(res.headers().get("set-cookie").is_none());
+    }
+}
+
+#[actix_web::test]
+async fn forwards_only_to_the_sessions_own_sandbox_inside_the_subnets() {
+    let locations = HashMap::from([
+        (
+            SES_A,
+            SandboxAddress {
+                ip: Ipv4Addr::LOCALHOST,
+                port: 5173,
+            },
+        ),
+        (
+            SES_META,
+            SandboxAddress {
+                ip: Ipv4Addr::new(169, 254, 169, 254),
+                port: 5173,
+            },
+        ),
+        (
+            SES_LOOP_PORT,
+            SandboxAddress {
+                ip: Ipv4Addr::LOCALHOST,
+                port: 22,
+            },
+        ),
+    ]);
+    // The test's "sandbox subnet" is loopback.
+    let app = test::init_service(
+        App::new()
+            .app_data(proxy_with(locations, "127.0.0.0/8"))
+            .configure(configure::<Fixed>),
+    )
+    .await;
+
+    // No cookie, garbage, expired, another key: refused before any lookup.
+    let res = test::call_service(&app, test::TestRequest::get().uri("/").to_request()).await;
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    let expired = PreviewKeys::new(&KEY)
+        .unwrap()
+        .issue(Kind::Cookie, SES_A, USR, now() - 7200)
+        .unwrap();
+    let foreign = PreviewKeys::new(&[1; 32])
+        .unwrap()
+        .issue(Kind::Cookie, SES_A, USR, now())
+        .unwrap();
+    let entry_kind = PreviewKeys::new(&KEY)
+        .unwrap()
+        .issue(Kind::Enter, SES_A, USR, now())
+        .unwrap();
+    for bad in [expired, foreign, entry_kind, "x".to_owned()] {
+        let req = test::TestRequest::get()
+            .uri("/")
+            .insert_header(("cookie", format!("{COOKIE_NAME}={}", bad)))
+            .to_request();
+        assert_eq!(
+            test::call_service(&app, req).await.status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    // Metadata address and a non-preview port are never forwarded to.
+    for session in [SES_META, SES_LOOP_PORT] {
+        let req = test::TestRequest::get()
+            .uri("/")
+            .insert_header(("cookie", format!("{COOKIE_NAME}={}", cookie_for(session))))
+            .to_request();
+        assert_eq!(
+            test::call_service(&app, req).await.status(),
+            StatusCode::BAD_GATEWAY,
+            "{session}"
+        );
+    }
+
+    // Another session with no sandbox of its own gets the waiting page, not
+    // session A's sandbox.
+    let req = test::TestRequest::get()
+        .uri("/")
+        .insert_header(("cookie", format!("{COOKIE_NAME}={}", cookie_for(SES_B))))
+        .to_request();
+    let res = test::call_service(&app, req).await;
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    // Reserved paths are never forwarded.
+    let req = test::TestRequest::get()
+        .uri("/_shipsure/anything")
+        .insert_header(("cookie", format!("{COOKIE_NAME}={}", cookie_for(SES_A))))
+        .to_request();
+    assert_eq!(
+        test::call_service(&app, req).await.status(),
+        StatusCode::NOT_FOUND
+    );
+
+    // WebSocket upgrades wait for M1.8.
+    let req = test::TestRequest::get()
+        .uri("/")
+        .insert_header(("upgrade", "websocket"))
+        .insert_header(("cookie", format!("{COOKIE_NAME}={}", cookie_for(SES_A))))
+        .to_request();
+    assert_eq!(
+        test::call_service(&app, req).await.status(),
+        StatusCode::NOT_IMPLEMENTED
+    );
+}
+
+#[actix_web::test]
+async fn a_forwarded_request_carries_the_preview_host_and_never_the_preview_cookie() {
+    // Real forwarding needs a listener on a preview port; 5173 may be busy on
+    // a developer machine, so this test serves on 5173 only when it is free
+    // (CI runners always have it free).
+    let Ok(probe) = std::net::TcpListener::bind(("127.0.0.1", 5173)) else {
+        return;
+    };
+    drop(probe);
+    let seen = dev_server(5173).await;
+    let locations = HashMap::from([(
+        SES_A,
+        SandboxAddress {
+            ip: Ipv4Addr::LOCALHOST,
+            port: 5173,
+        },
+    )]);
+    let app = test::init_service(
+        App::new()
+            .app_data(proxy_with(locations, "127.0.0.0/8"))
+            .configure(configure::<Fixed>),
+    )
+    .await;
+    let req = test::TestRequest::get()
+        .uri("/page?x=1")
+        .insert_header((
+            "cookie",
+            format!("{COOKIE_NAME}={}; app=keep", cookie_for(SES_A)),
+        ))
+        .to_request();
+    let res = test::call_service(&app, req).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let cookies: Vec<String> = res
+        .headers()
+        .get_all("set-cookie")
+        .map(|v| v.to_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        cookies,
+        vec!["app=1; Path=/".to_owned()],
+        "the app may not set the preview cookie"
+    );
+    let body = test::read_body(res).await;
+    assert_eq!(&body[..], b"<title>App</title>");
+    let seen = seen.lock().unwrap();
+    let (path, host, cookie) = &seen[0];
+    assert_eq!(path, "/page");
+    assert_eq!(host, "preview.example.test");
+    assert_eq!(cookie, "app=keep");
+}

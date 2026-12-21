@@ -94,6 +94,9 @@ jobs:
       worker: ${{ steps.push.outputs.worker }}
       web: ${{ steps.push.outputs.web }}
       collector: ${{ steps.push.outputs.collector }}
+      egress-proxy: ${{ steps.push.outputs.egress-proxy }}
+      preview-proxy: ${{ steps.push.outputs.preview-proxy }}
+      sandbox: ${{ steps.push.outputs.sandbox }}
     steps:
       - name: Refuse anything but main
         if: github.ref != 'refs/heads/main'
@@ -110,7 +113,7 @@ jobs:
           env: false
       - name: Build images
         run: |
-          for service in api worker web collector; do
+          for service in api worker web collector egress-proxy preview-proxy sandbox; do
             docker build --build-arg SHIPSURE_COMMIT="$GITHUB_SHA" --target "$service" -t "shipsure-${service}:build" .
           done
       - name: Fetch vulnerability database
@@ -125,7 +128,7 @@ jobs:
       - name: SBOM and scan
         run: |
           mkdir -p sbom
-          for service in api worker web collector; do
+          for service in api worker web collector egress-proxy preview-proxy sandbox; do
             syft scan "docker:shipsure-${service}:build" -q -o "spdx-json=sbom/${service}.spdx.json"
             grype "sbom:sbom/${service}.spdx.json" --fail-on high -o table
           done
@@ -147,7 +150,7 @@ jobs:
           aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY" > /dev/null
           # Tags are immutable in ECR; the run id keeps a re-run from colliding.
           tag="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          for service in api worker web collector; do
+          for service in api worker web collector egress-proxy preview-proxy sandbox; do
             repo="${REGISTRY}/shipsure-${service}"
             docker tag "shipsure-${service}:build" "${repo}:${tag}"
             docker push -q "${repo}:${tag}" > /dev/null
@@ -193,6 +196,9 @@ jobs:
           WORKER: ${{ needs.images.outputs.worker }}
           WEB: ${{ needs.images.outputs.web }}
           COLLECTOR: ${{ needs.images.outputs.collector }}
+          EGRESS_PROXY: ${{ needs.images.outputs.egress-proxy }}
+          PREVIEW_PROXY: ${{ needs.images.outputs.preview-proxy }}
+          SANDBOX: ${{ needs.images.outputs.sandbox }}
         run: bash ../../../scripts/runtime-settings.sh
       - name: Assume the deploy role
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -249,6 +255,8 @@ jobs:
           mapfile -t services < <(jq -r '.services.value[]' outputs.json)
           aws ecs wait services-stable --cluster "$cluster" --services "${services[@]}"
           echo "services stable: ${services[*]}"
+      - name: Sandbox network check (M1.6)
+        run: bash ../../../scripts/runtime-sandbox-check.sh outputs.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Smoke test
         run: |
           url="$(jq -r .public_url.value outputs.json)"
@@ -275,6 +283,9 @@ jobs:
       - name: Delete the test user
         if: always() && steps.user.outcome != 'skipped'
         run: bash ../../../scripts/e2e-user.sh delete "$(jq -r .user_pool_id.value outputs.json)"
+      - name: Delete the test repositories
+        if: always() && steps.user.outcome != 'skipped'
+        run: bash ../../../scripts/runtime-github-cleanup.sh outputs.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Assume the deploy role again for the drill
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:

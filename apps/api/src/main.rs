@@ -104,6 +104,12 @@ async fn main() -> Result<(), StartupError> {
         limiter: Arc::default(),
         directory: Arc::new(shipsure_providers_aws::CognitoDirectory::from_env(pool_id).await),
         github_webhook_secret: webhook_secret().await,
+        // PREVIEW_KEY is injected by ECS from Secrets Manager; never logged.
+        preview: shipsure_api::sessions::PreviewConfig::new(
+            &env::var("PREVIEW_ORIGIN").unwrap_or_default(),
+            env::var("PREVIEW_KEY").unwrap_or_default().as_bytes(),
+        ),
+        sandbox_limit: var_or("SANDBOX_LIMIT_PER_USER", 1)?,
     };
 
     tracing::info!(%bind, "starting");

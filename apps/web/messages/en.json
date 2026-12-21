@@ -63,5 +63,15 @@
   "projectExists": "A project with that name already exists.",
   "answerAll": "Answer the questions first.",
   "kindStatic": "for signed-in users",
-  "kindServer": "with pages that show instantly for everyone"
+  "kindServer": "with pages that show instantly for everyone",
+  "previewStart": "Start preview",
+  "previewStarting": "The preview is starting. This takes a few minutes.",
+  "previewRunning": "The preview is running.",
+  "previewOpen": "Open the preview",
+  "previewStop": "Stop the preview",
+  "previewStopped": "The preview has stopped.",
+  "previewFailed": "The preview could not start. Try again.",
+  "previewNotReady": "The app is still being set up. Try again in a moment.",
+  "previewLimit": "You already have a preview running. Stop it first.",
+  "previewIdle": "The preview stops after 15 minutes without activity on this page."
 }
