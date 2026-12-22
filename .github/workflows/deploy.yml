@@ -339,4 +339,6 @@ jobs:
           aws-region: eu-north-1
           mask-aws-account-id: true
       - name: Destroy
+        env:
+          ENVIRONMENT: ${{ inputs.environment || 'staging' }}
         run: bash ../../../scripts/runtime-destroy.sh | tee -a "$GITHUB_STEP_SUMMARY"
