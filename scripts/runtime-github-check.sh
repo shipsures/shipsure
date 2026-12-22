@@ -20,17 +20,29 @@ if ! aws secretsmanager describe-secret --secret-id "$secret" --query 'VersionId
   exit 1
 fi
 
+# The account belongs to AWS's own organisation, whose service control
+# policies allow only some regions; without the request's region the
+# simulator applies them as an explicit deny to every role. Real calls
+# always carry eu-north-1.
 decision() {
   aws iam simulate-principal-policy --policy-source-arn "$1" \
     --action-names secretsmanager:GetSecretValue --resource-arns "$secret" \
+    --context-entries "ContextKeyName=aws:RequestedRegion,ContextKeyValues=${AWS_REGION:-eu-north-1},ContextKeyType=string" \
     --query 'EvaluationResults[0].EvalDecision' --output text
 }
 for role in api web execution worker; do
   arn="$(aws iam get-role --role-name "${prefix}-${role}" --query Role.Arn --output text)"
   got="$(decision "$arn")"
-  want="implicitDeny"
-  [ "$role" = worker ] && want="allowed"
-  if [ "$got" != "$want" ]; then
+  # Only the worker may read the key; for every other role any deny
+  # (implicit or explicit) is a refusal.
+  if [ "$role" = worker ]; then
+    ok=$([ "$got" = allowed ] && echo yes || echo no)
+    want="allowed"
+  else
+    ok=$([ "$got" = implicitDeny ] || [ "$got" = explicitDeny ] && echo yes || echo no)
+    want="a deny"
+  fi
+  if [ "$ok" != yes ]; then
     echo "role ${role}: GetSecretValue on the App key is ${got}, expected ${want}" >&2
     exit 1
   fi
