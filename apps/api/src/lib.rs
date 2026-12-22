@@ -4,6 +4,7 @@
 
 pub mod admin;
 pub mod auth;
+pub mod chat;
 pub mod health;
 pub mod me;
 pub mod oidc;
@@ -49,6 +50,8 @@ pub struct AppState {
     pub preview: Option<Arc<sessions::PreviewConfig>>,
     /// Most active sandboxes per tester (decision 0041: one).
     pub sandbox_limit: i64,
+    /// Open event streams per person (TM-052).
+    pub streams: Arc<chat::StreamLimiter>,
 }
 
 impl std::fmt::Debug for AppState {

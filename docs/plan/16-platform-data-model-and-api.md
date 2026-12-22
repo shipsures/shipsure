@@ -9,6 +9,8 @@ The control plane keeps its state in one PostgreSQL database. Every table carrie
 > **Amended 2026-12-21** ([0036](../decisions/0036-workspace-access-api.md)): `workspaces` records who created it and the create request's idempotency key (`created_by`, `creation_key`), for the cap of three workspaces per person and safe retries.
 >
 > **Amended 2026-12-21** ([0037](../decisions/0037-platform-admins-and-tester-invitations.md)): `platform_audit_events` records platform admin actions (actor, action, subject, details), which belong to no workspace. The application may only insert.
+>
+> **Amended 2026-12-22** ([0043](../decisions/0043-builder-chat-checkpoints-and-undo.md)): `checkpoints` is a core table (session, commit, kind `change` or `undo`, plain-language summary, the checkpoint an undo undid), append-only for the application. `messages` records its author and a client idempotency key.
 
 | Table | Holds | Key fields |
 | --- | --- | --- |

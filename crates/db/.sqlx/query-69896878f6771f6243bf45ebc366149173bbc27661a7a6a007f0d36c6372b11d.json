@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.repository, s.working_branch\n         FROM builder_sessions s JOIN projects p ON p.workspace_id = s.workspace_id AND p.id = s.project_id\n         WHERE s.id = $1 AND s.state IN ('starting', 'running')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "repository",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects",
+            "name": "repository"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "working_branch",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "builder_sessions",
+            "name": "working_branch"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "69896878f6771f6243bf45ebc366149173bbc27661a7a6a007f0d36c6372b11d"
+}

@@ -47,6 +47,8 @@ kinds! {
     Usage => "use",
     /// An audit event.
     AuditEvent => "evt",
+    /// A checkpoint in a builder session (decision 0043).
+    Checkpoint => "chk",
 }
 
 /// An id of kind `K`.
@@ -163,6 +165,8 @@ pub type InvitationId = Id<Invitation>;
 pub type UsageId = Id<Usage>;
 /// An audit event id.
 pub type AuditEventId = Id<AuditEvent>;
+/// A checkpoint id (`chk_…`).
+pub type CheckpointId = Id<Checkpoint>;
 
 #[cfg(test)]
 mod tests {

@@ -110,6 +110,7 @@ async fn main() -> Result<(), StartupError> {
             env::var("PREVIEW_KEY").unwrap_or_default().as_bytes(),
         ),
         sandbox_limit: var_or("SANDBOX_LIMIT_PER_USER", 1)?,
+        streams: std::sync::Arc::default(),
     };
 
     tracing::info!(%bind, "starting");

@@ -285,7 +285,13 @@ jobs:
       - name: Browser tests (Playwright)
         run: |
           export E2E_BASE_URL="$(jq -r .public_url.value outputs.json)"
+          # The builder test seeds a checkpoint with a one-off worker task.
+          export E2E_OUTPUTS="$PWD/outputs.json"
+          export E2E_SEED_SCRIPT="$(cd ../../.. && pwd)/scripts/e2e-checkpoint-seed.sh"
           pnpm --filter @shipsure/web e2e
+      - name: Sandbox start times
+        if: always() && steps.user.outcome != 'skipped'
+        run: bash ../../../scripts/runtime-sandbox-times.sh outputs.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Delete the test user
         if: always() && steps.user.outcome != 'skipped'
         run: bash ../../../scripts/e2e-user.sh delete "$(jq -r .user_pool_id.value outputs.json)"

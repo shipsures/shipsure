@@ -47,6 +47,14 @@ pub enum ApiError {
     /// `urn:shipsure:problem:not-ready`.
     #[error("not ready")]
     NotReady,
+    /// A message is longer than the limit. Type
+    /// `urn:shipsure:problem:message-too-long`.
+    #[error("message too long")]
+    MessageTooLong,
+    /// A message holds key-like text and was not stored (TM-006). Type
+    /// `urn:shipsure:problem:secret-in-message`.
+    #[error("secret in message")]
+    SecretInMessage,
     /// The route's rate limit for this caller is used up.
     #[error("too many requests")]
     TooManyRequests,
@@ -68,6 +76,8 @@ impl ApiError {
             Self::Conflict => "Conflict",
             Self::SandboxLimit => "Sandbox limit reached",
             Self::NotReady => "Not ready yet",
+            Self::MessageTooLong => "Message too long",
+            Self::SecretInMessage => "The message looks like it holds a key or password",
             Self::TooManyRequests => "Too Many Requests",
             Self::Unavailable => "Service Unavailable",
             Self::BadGateway => "Bad Gateway",
@@ -78,7 +88,8 @@ impl ApiError {
 impl ResponseError for ApiError {
     fn status_code(&self) -> StatusCode {
         match self {
-            Self::BadRequest => StatusCode::BAD_REQUEST,
+            Self::BadRequest | Self::MessageTooLong => StatusCode::BAD_REQUEST,
+            Self::SecretInMessage => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Forbidden => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
@@ -97,6 +108,8 @@ impl ResponseError for ApiError {
                 kind: match self {
                     Self::SandboxLimit => "urn:shipsure:problem:sandbox-limit",
                     Self::NotReady => "urn:shipsure:problem:not-ready",
+                    Self::MessageTooLong => "urn:shipsure:problem:message-too-long",
+                    Self::SecretInMessage => "urn:shipsure:problem:secret-in-message",
                     _ => "about:blank",
                 },
                 title: self.title(),

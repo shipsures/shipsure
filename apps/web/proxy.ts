@@ -24,6 +24,7 @@ export function contentSecurityPolicy(
   nonce: string,
   dev: boolean,
   signIn: string | null = null,
+  preview: string | null = null,
 ): string {
   return [
     "default-src 'self'",
@@ -32,6 +33,9 @@ export function contentSecurityPolicy(
     "img-src 'self' data:",
     "font-src 'self'",
     "connect-src 'self'",
+    // The builder shows the preview in a frame from its own origin only
+    // (PREVIEW_ORIGIN; decision 0043).
+    `frame-src ${preview ?? "'none'"}`,
     "object-src 'none'",
     "base-uri 'self'",
     `form-action 'self'${signIn ? ` ${signIn}` : ""}`,
@@ -50,6 +54,7 @@ export function proxy(request: NextRequest) {
     newNonce(),
     process.env.NODE_ENV === "development",
     signInOrigin(process.env.COGNITO_DOMAIN),
+    signInOrigin(process.env.PREVIEW_ORIGIN),
   );
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("Content-Security-Policy", csp);

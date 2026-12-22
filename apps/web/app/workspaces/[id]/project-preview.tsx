@@ -4,6 +4,7 @@
 // seconds, which also keeps it from stopping as idle. The preview opens on
 // its own address in a new tab without a link back to this page, and the
 // link is fetched only when it is clicked (it works for five minutes).
+import Link from "next/link";
 import { useCallback, useEffect, useState, useTransition } from "react";
 
 import { button } from "../../action-form";
@@ -17,7 +18,8 @@ export type PreviewText = Record<
   | "previewStop"
   | "previewStopped"
   | "previewFailed"
-  | "previewIdle",
+  | "previewIdle"
+  | "builderOpen",
   string
 >;
 
@@ -124,6 +126,14 @@ export function ProjectPreview({
           <button type="button" className={button} onClick={begin} disabled={pending}>
             {text.previewStart}
           </button>
+        )}
+        {active && session && (
+          <Link
+            href={`/workspaces/${workspace}/sessions/${session}`}
+            className={`${button} no-underline`}
+          >
+            {text.builderOpen}
+          </Link>
         )}
         {state === "running" && (
           <button type="button" className={button} onClick={open} disabled={pending}>

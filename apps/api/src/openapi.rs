@@ -8,7 +8,7 @@ use utoipa::{
     openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
 };
 
-use crate::{admin, health, me, problem, projects, sessions, signin, webhooks, workspaces};
+use crate::{admin, chat, health, me, problem, projects, sessions, signin, webhooks, workspaces};
 
 /// Declares the bearer access-token scheme used by authenticated routes.
 struct BearerAuth;
@@ -37,6 +37,7 @@ impl Modify for BearerAuth {
         workspaces::invite, workspaces::set_role, workspaces::remove, workspaces::accept,
         admin::invite_tester, projects::rubric_view, projects::recommend, projects::create,
         projects::list, sessions::start, sessions::get, sessions::preview, sessions::stop,
+        chat::post_message, chat::list_messages, chat::list_checkpoints, chat::undo, chat::events,
         webhooks::github),
     components(schemas(health::Status, me::Me, problem::Problem,
         workspaces::Workspace, workspaces::WorkspacePage, workspaces::NewWorkspace,
@@ -45,6 +46,7 @@ impl Modify for BearerAuth {
         admin::NewTester, admin::TesterInvited, projects::RubricView, projects::Answers,
         projects::RecommendationView, projects::Choice, projects::NewProjectRequest,
         projects::ProjectView, projects::ProjectPage, sessions::Session, sessions::PreviewLink,
+        chat::Message, chat::MessagePage, chat::Checkpoint, chat::CheckpointPage, chat::NewMessage,
         webhooks::DeliveryResult)),
     modifiers(&BearerAuth),
     tags(

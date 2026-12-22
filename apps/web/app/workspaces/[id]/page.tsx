@@ -95,6 +95,7 @@ export default async function WorkspacePageView({ params }: { params: Promise<{ 
                         previewStopped: t(locale, "previewStopped"),
                         previewFailed: t(locale, "previewFailed"),
                         previewIdle: t(locale, "previewIdle"),
+                        builderOpen: t(locale, "builderOpen"),
                       }}
                     />
                   )}

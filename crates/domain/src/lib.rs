@@ -7,6 +7,7 @@ pub mod net;
 pub mod permission;
 pub mod preview;
 pub mod role;
+pub mod secrets;
 pub mod session;
 pub mod stack;
 

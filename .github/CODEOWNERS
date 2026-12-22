@@ -22,6 +22,9 @@
 /apps/preview-proxy/             @SvenSjoqvist
 /apps/sandbox/                   @SvenSjoqvist
 /apps/api/src/sessions.rs        @SvenSjoqvist
+/apps/api/src/chat.rs            @SvenSjoqvist
+/apps/worker/src/checkpoints.rs  @SvenSjoqvist
+/crates/domain/src/secrets.rs    @SvenSjoqvist
 /crates/domain/src/preview.rs    @SvenSjoqvist
 /crates/domain/src/net.rs        @SvenSjoqvist
 # Billing

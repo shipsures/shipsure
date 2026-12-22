@@ -3,7 +3,8 @@
 # role, no route out except the egress proxy (HTTPS_PROXY). Modes:
 #   start  (default) clone the session's branch, start PostgreSQL with an
 #          empty database, build and start the backend, then the frontend's
-#          development server, and keep them running.
+#          development server, keep them running and pick up new commits on
+#          the branch.
 #   probe  the deploy's network check (probe.sh).
 # Settings come from the worker (RunTask overrides): SESSION_ID, REPOSITORY,
 # BRANCH, GIT_TOKEN (contents of this one repository, under an hour),
@@ -83,9 +84,30 @@ for _ in $(seq 1 300); do
   sleep 1
 done
 
+# Pick up commits added to the branch outside the sandbox, such as an undo
+# (decision 0043). Fast-forward only, so nothing here is ever overwritten;
+# the development servers reload changed files by themselves. The token
+# lasts under an hour: after that a fetch fails, which is logged once.
+fetch() {
+  auth="$(printf 'x-access-token:%s' "$GIT_TOKEN" | base64 | tr -d '\n')"
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+    git -C "$work" fetch --quiet origin "$BRANCH" 2> /dev/null
+}
+fetching=yes
+
 # Keep running while both run; the worker stops the task when the session
 # ends or idles.
 while kill -0 "$backend" 2> /dev/null && kill -0 "$frontend" 2> /dev/null; do
   sleep 5
+  if fetch; then
+    before="$(git -C "$work" rev-parse HEAD)"
+    if git -C "$work" merge --ff-only --quiet FETCH_HEAD 2> /dev/null \
+      && [ "$(git -C "$work" rev-parse HEAD)" != "$before" ]; then
+      log "checkpoint applied"
+    fi
+  elif [ "$fetching" = yes ]; then
+    log "fetching the branch failed; later checkpoints need a new session" WARN
+    fetching=no
+  fi
 done
 fail "backend or frontend stopped"

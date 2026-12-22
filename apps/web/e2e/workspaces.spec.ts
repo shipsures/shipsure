@@ -10,8 +10,15 @@
 // cannot use the builder's cookie; an altered link and a browser without
 // the preview cookie are refused. Test projects are named "E2E …" so the
 // deploy deletes their repositories afterwards (decision 0041 §6).
+// M1.7 acceptance (third test): the builder in Swedish shows the template
+// app in its preview frame; chat works and a key in chat is refused and not
+// stored; a seeded checkpoint is undone and the preview shows the earlier
+// state; the builder pages pass an accessibility check (axe).
 // The deploy workflow creates both testers (scripts/e2e-user.sh), as an
 // admin would invite them, and checks that the pool allows no self sign-up.
+import { execFileSync } from "node:child_process";
+
+import AxeBuilder from "@axe-core/playwright";
 import { type Page, expect, test } from "@playwright/test";
 
 import { required, signInAtCognito } from "./helpers";
@@ -191,8 +198,8 @@ async function previewProject(page: Page, name: string, builderOrigin: string) {
   await ownPage.evaluate(probe, `${builderOrigin}/v1/me`);
   await expect.poll(() => cookies.length).toBe(1);
   const previewPage = await checker.newPage();
-  await previewPage.goto(`${previewOrigin}/`);
-  await expect(previewPage).toHaveTitle("App");
+  await previewPage.goto(enterUrl);
+  await expect(previewPage).toHaveTitle("App", { timeout: 60_000 });
   await previewPage.evaluate(probe, `${builderOrigin}/v1/me`);
   await expect.poll(() => cookies.length).toBe(2);
   expect(cookies[0], "the builder's own request is signed in").toContain(
@@ -231,5 +238,104 @@ test("a tester previews a static and a server project, in Swedish", async ({ pag
   await createProject(page, "E2E Nyheter", true);
   await previewProject(page, "E2E Butik", builderOrigin);
   await previewProject(page, "E2E Nyheter", builderOrigin);
+  await signOut(page);
+});
+
+/** WCAG 2.2 AA violations on the page, outside the previewed app. */
+async function accessibilityViolations(page: Page) {
+  const result = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .exclude("iframe")
+    .analyze();
+  return result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`);
+}
+
+/** The title of the page in the builder's preview frame ("" until loaded). */
+async function previewTitle(page: Page): Promise<string> {
+  const handle = await page.locator('iframe[title="Förhandsvisning av appen"]').elementHandle();
+  const frame = await handle?.contentFrame();
+  return frame ? await frame.title().catch(() => "") : "";
+}
+
+/** Reload the preview until its title is `title`. */
+async function expectPreviewTitle(page: Page, title: string) {
+  await expect(async () => {
+    if ((await previewTitle(page)) !== title) {
+      await page.getByRole("button", { name: "Ladda om förhandsvisningen" }).click();
+      await page.waitForTimeout(3_000);
+    }
+    expect(await previewTitle(page)).toBe(title);
+  }).toPass({ timeout: 5 * 60_000, intervals: [5_000] });
+}
+
+test("a tester builds in Swedish: preview, chat, a refused key and undo", async ({ page }) => {
+  test.setTimeout(45 * 60_000);
+  const seed = required("E2E_SEED_SCRIPT");
+  const outputs = required("E2E_OUTPUTS");
+  await signIn(page, required("E2E_EMAIL"), required("E2E_PASSWORD"));
+  await page.getByLabel("Namn på arbetsytan").fill(`Byggaren ${Date.now()}`);
+  await page.getByRole("button", { name: "Skapa arbetsyta" }).click();
+  await page.waitForURL(/\/workspaces\/ws_[0-9a-z]{26}$/);
+  const workspace = new URL(page.url()).pathname.split("/").at(-1) ?? "";
+  await createProject(page, "E2E Byggare", false);
+  expect(await accessibilityViolations(page), "workspace page").toEqual([]);
+
+  const row = page.getByRole("group", { name: "Starta förhandsvisning: E2E Byggare" });
+  await expect(async () => {
+    await row.getByRole("button", { name: "Starta förhandsvisning" }).click();
+    await expect(row.getByText("Förhandsvisningen startar.")).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 300_000, intervals: [10_000] });
+  await row.getByRole("link", { name: "Öppna byggaren" }).click();
+  await page.waitForURL(/\/sessions\/ses_[0-9a-z]{26}$/);
+  const session = new URL(page.url()).pathname.split("/").at(-1) ?? "";
+  await expect(page.getByRole("heading", { name: "Byggaren: E2E Byggare" })).toBeVisible();
+  await expect(page.getByText("Under testperioden är appens kod offentlig.")).toBeVisible();
+
+  // The template app appears in the preview frame.
+  await expect(page.getByRole("status")).toContainText("Appen är igång.", {
+    timeout: 15 * 60_000,
+  });
+  await expectPreviewTitle(page, "App");
+  expect(await accessibilityViolations(page), "builder page").toEqual([]);
+
+  // Chat.
+  const log = page.getByRole("log");
+  await page.getByLabel("Meddelande").fill("Gör rubriken blå");
+  await page.getByRole("button", { name: "Skicka" }).click();
+  await expect(log).toContainText("Du: Gör rubriken blå");
+
+  // A key in chat is refused and not stored (built from parts so that
+  // secret scanners do not flag this file).
+  const key = ["gh", "p_", "Zq9xV2mK7pL4nR8sT1wY3bC6dF0gH5jA2eUk"].join("");
+  await page.getByLabel("Meddelande").fill(`Här är min nyckel: ${key}`);
+  await page.getByRole("button", { name: "Skicka" }).click();
+  await expect(
+    page.getByText("ser ut att innehålla en nyckel eller ett lösenord och sparades inte"),
+  ).toBeVisible();
+  await expect(log).not.toContainText(key);
+  await page.reload();
+  await expect(page.getByRole("log")).toContainText("Du: Gör rubriken blå");
+  await expect(page.getByRole("log")).not.toContainText(key);
+
+  // A seeded checkpoint changes the page title; the preview shows it.
+  execFileSync("bash", [seed, outputs, workspace, session], {
+    stdio: "inherit",
+    timeout: 10 * 60_000,
+  });
+  const history = page.getByRole("list", { name: "Ändringar" });
+  await expect(history).toContainText("Ändrade sidans titel", { timeout: 60_000 });
+  await expect(page.getByRole("status")).toContainText("Senaste ändring: Ändrade sidans titel");
+  await expectPreviewTitle(page, "App (ändrad)");
+
+  // Undo: a new checkpoint, and the preview shows the earlier state.
+  await page.getByRole("button", { name: "Ångra: Ändrade sidans titel" }).click();
+  await expect(history).toContainText("Ångrade: Ändrade sidans titel", { timeout: 3 * 60_000 });
+  await expectPreviewTitle(page, "App");
+  await expect(history).toContainText("Ändrade sidans titel");
+
+  await page.getByRole("button", { name: "Stoppa förhandsvisningen" }).click();
+  await expect(page.getByRole("status")).toContainText("Byggaren är stoppad.", {
+    timeout: 60_000,
+  });
   await signOut(page);
 });

@@ -277,6 +277,25 @@ async fn main() -> Result<(), StartupError> {
         );
         return report.verdict().map_err(StartupError::Restore);
     }
+    // `shipsure-worker checkpoint-seed <workspace> <session>`: a one-off
+    // task the deploy's browser test runs (M1.7 acceptance). It changes the
+    // page title of a browser-test project on the session's branch and
+    // records the checkpoint; any other repository is refused.
+    if env::args().nth(1).as_deref() == Some("checkpoint-seed") {
+        let gh = github().await.ok_or_else(|| {
+            StartupError::GitHubCheck("the GitHub App key is not stored".to_owned())
+        })?;
+        let arg = |n: usize| env::args().nth(n).unwrap_or_default();
+        let workspace = shipsure_domain::ids::WorkspaceId::parse(&arg(2))
+            .map_err(|e| StartupError::GitHubCheck(e.to_string()))?;
+        let session = shipsure_domain::ids::BuilderSessionId::parse(&arg(3))
+            .map_err(|e| StartupError::GitHubCheck(e.to_string()))?;
+        let id = shipsure_worker::checkpoints::seed(&pool, &gh, &workspace, &session)
+            .await
+            .map_err(|e| StartupError::GitHubCheck(e.to_string()))?;
+        tracing::info!(checkpoint_id = %id, "checkpoint seeded");
+        return Ok(());
+    }
     let mut repositories = Repositories::new(github().await, templates()?);
     if let Ok(environment) = env::var("ENVIRONMENT") {
         repositories = repositories.tagged(&environment);

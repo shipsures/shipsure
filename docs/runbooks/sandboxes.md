@@ -1,7 +1,8 @@
 # Builder sandboxes, the egress proxy and the preview proxy
 
-Decisions [0034](../decisions/0034-sandboxes-on-fargate.md) and
-[0041](../decisions/0041-sandbox-egress-and-preview.md). Alarms for the two
+Decisions [0034](../decisions/0034-sandboxes-on-fargate.md),
+[0041](../decisions/0041-sandbox-egress-and-preview.md) and
+[0043](../decisions/0043-builder-chat-checkpoints-and-undo.md) (the builder). Alarms for the two
 proxies use the general sections in [`alarms.md`](alarms.md):
 `service-not-running`, `server-errors`, `unhealthy-targets` and
 `error-log-lines`.
@@ -45,6 +46,24 @@ The egress proxy logs each refusal as `"verdict":"refused"`, with the host.
 - **Hosts not on the list** are refused by design. To add one:
   - change `local.egress_allow_hosts` in `infra/modules/platform-runtime/sandbox.tf`; DNS Firewall uses the same list;
   - write a decision note and get the owner's approval, because it widens what customer code can reach.
+
+## The builder: the preview frame stays empty or undo does not show
+
+The builder page frames the preview from the preview's own origin (0043 §4).
+
+1. **The frame shows a browser error ("refused to connect").**
+   - The preview proxy's `BUILDER_ORIGIN` must be the platform's public URL.
+   - The web task's `PREVIEW_ORIGIN` must be the preview URL.
+   - Check both in the task definitions: `aws ecs describe-task-definition --task-definition shipsure-<env>-preview-proxy`, and the same for `-web`.
+2. **The frame shows "Öppna förhandsvisningen från byggaren igen".** The partitioned preview cookie is missing: the entry link expired, or the browser blocks partitioned cookies. Reload the builder page; it fetches a new link.
+3. **An undo is listed but the preview shows the old state.**
+   - The worker logs `checkpoint undone`.
+   - The sandbox fetches the branch every 5 seconds and logs `checkpoint applied` in `/shipsure/<env>/sandbox`.
+   - If it logged `fetching the branch failed`, its token (under an hour) has expired. Stop the preview and start a new one; the branch keeps every checkpoint.
+4. **An undo is not listed at all.** Look for `checkpoint.undo` messages in the dead-letter queue (see [`alarms.md`](alarms.md)) and the worker's `GitHub` errors. A branch update GitHub refuses (422) means the branch moved in the meantime; the message is retried.
+5. **Chat refuses a message as "a key or password".** This is the key check (TM-006); the worker log shows only the kind, for example `kind=high-entropy`. A false alarm on ordinary text is a bug in `crates/domain/src/secrets.rs`: add the text to its tests.
+
+The deploy's browser test seeds its checkpoint with `scripts/e2e-checkpoint-seed.sh`, a one-off worker task. It refuses every repository that is not a browser test's (`e2e-…`). The deploy prints every sandbox's start time in the "Sandbox start times" step.
 
 ## Stop every sandbox now
 

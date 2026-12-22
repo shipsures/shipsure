@@ -475,6 +475,8 @@ locals {
         { name = "PREVIEW_HOST", value = aws_cloudfront_distribution.preview.domain_name },
         { name = "SANDBOX_CLUSTER", value = aws_ecs_cluster.sandbox.name },
         { name = "SANDBOX_CIDRS", value = join(",", local.sandbox_cidrs) },
+        # The builder may show previews in a frame; nothing else may (0043).
+        { name = "BUILDER_ORIGIN", value = local.public_origin },
       ], local.otel_env)
       secrets     = [{ name = "PREVIEW_KEY", valueFrom = local.secret_arns["preview-key"] }]
       healthCheck = { command = ["/usr/local/bin/shipsure-preview-proxy", "healthcheck"], interval = 30, timeout = 5, retries = 3, startPeriod = 10 }

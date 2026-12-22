@@ -130,6 +130,7 @@ mod support {
                 github_webhook_secret: None,
                 preview: None,
                 sandbox_limit: 1,
+                streams: std::sync::Arc::default(),
                 directory: std::sync::Arc::new(
                     shipsure_providers::directory::memory::MemoryDirectory::default(),
                 ),

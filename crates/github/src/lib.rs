@@ -266,6 +266,36 @@ fn valid_path(path: &str) -> bool {
             .all(|s| !s.is_empty() && s != "." && s != ".." && s != ".git")
 }
 
+/// A branch's head: its commit and that commit's tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Head {
+    /// The commit id.
+    pub commit: String,
+    /// The commit's tree id.
+    pub tree: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Sha {
+    sha: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct CommitObject {
+    tree: Sha,
+    #[serde(default)]
+    parents: Vec<Sha>,
+}
+
+/// A full commit id: 40 lowercase hexadecimal characters.
+#[must_use]
+pub fn valid_sha(sha: &str) -> bool {
+    sha.len() == 40
+        && sha
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 /// The GitHub API for one organisation.
 #[derive(Clone)]
 pub struct GitHub {
@@ -698,6 +728,215 @@ impl GitHub {
                 status: other.as_u16(),
             }),
         }
+    }
+
+    /// The head commit of a session's working `branch` and that commit's
+    /// tree.
+    ///
+    /// # Errors
+    /// [`GitHubError`] if GitHub refuses or the branch name is invalid.
+    pub async fn branch_head(&self, repo: &str, branch: &str) -> Result<Head, GitHubError> {
+        valid_repo_name(repo)?;
+        if !valid_work_branch(branch) {
+            return Err(GitHubError::Invalid("branch name"));
+        }
+        let token = self.token(&TokenScope::setup(repo)).await?;
+        self.head_of(repo, branch, &token).await
+    }
+
+    async fn head_of(
+        &self,
+        repo: &str,
+        branch: &str,
+        token: &InstallationToken,
+    ) -> Result<Head, GitHubError> {
+        #[derive(Deserialize)]
+        struct Ref {
+            object: Sha,
+        }
+        let r: Ref = self
+            .expect(
+                "read branch",
+                Method::GET,
+                &format!("/repos/{}/{repo}/git/ref/heads/{branch}", self.org),
+                token.expose(),
+                None,
+                &[StatusCode::OK],
+            )
+            .await?;
+        let commit = self.commit(repo, &r.object.sha, token).await?;
+        Ok(Head {
+            commit: r.object.sha,
+            tree: commit.tree.sha,
+        })
+    }
+
+    async fn commit(
+        &self,
+        repo: &str,
+        sha: &str,
+        token: &InstallationToken,
+    ) -> Result<CommitObject, GitHubError> {
+        if !valid_sha(sha) {
+            return Err(GitHubError::Invalid("commit id"));
+        }
+        self.expect(
+            "read commit",
+            Method::GET,
+            &format!("/repos/{}/{repo}/git/commits/{sha}", self.org),
+            token.expose(),
+            None,
+            &[StatusCode::OK],
+        )
+        .await
+    }
+
+    /// Undo `checkpoint` on a session's working `branch`: add one commit on
+    /// top of the branch whose tree is the tree from before `checkpoint`
+    /// (its first parent's). History is never rewritten: the ref moves only
+    /// forward (TM-051). `None` if the branch already has that tree.
+    ///
+    /// # Errors
+    /// [`GitHubError`] if GitHub refuses (for example, the branch moved in
+    /// the meantime) or an argument is invalid.
+    pub async fn restore_before(
+        &self,
+        repo: &str,
+        branch: &str,
+        checkpoint: &str,
+        message: &str,
+    ) -> Result<Option<String>, GitHubError> {
+        valid_repo_name(repo)?;
+        if !valid_work_branch(branch) {
+            return Err(GitHubError::Invalid("branch name"));
+        }
+        let token = self.token(&TokenScope::setup(repo)).await?;
+        let undone = self.commit(repo, checkpoint, &token).await?;
+        let parent = undone
+            .parents
+            .first()
+            .ok_or(GitHubError::Invalid("a first commit cannot be undone"))?;
+        let before = self.commit(repo, &parent.sha, &token).await?;
+        let head = self.head_of(repo, branch, &token).await?;
+        if head.tree == before.tree.sha {
+            return Ok(None);
+        }
+        self.advance(
+            repo,
+            branch,
+            &head.commit,
+            &before.tree.sha,
+            message,
+            &token,
+        )
+        .await
+        .map(Some)
+    }
+
+    /// Commit one file changed on top of a working `branch` and return the
+    /// new commit id. `change` gets the file's current bytes and returns the
+    /// new ones.
+    ///
+    /// # Errors
+    /// [`GitHubError`] if GitHub refuses, the file is missing or an argument
+    /// is invalid.
+    pub async fn change_file(
+        &self,
+        repo: &str,
+        branch: &str,
+        path: &str,
+        message: &str,
+        change: impl FnOnce(&[u8]) -> Vec<u8> + Send,
+    ) -> Result<String, GitHubError> {
+        #[derive(Deserialize)]
+        struct Contents {
+            content: String,
+        }
+        valid_repo_name(repo)?;
+        if !valid_work_branch(branch) {
+            return Err(GitHubError::Invalid("branch name"));
+        }
+        if !valid_path(path) {
+            return Err(GitHubError::Invalid("file path"));
+        }
+        let token = self.token(&TokenScope::setup(repo)).await?;
+        let head = self.head_of(repo, branch, &token).await?;
+        let file: Contents = self
+            .expect(
+                "read file",
+                Method::GET,
+                &format!(
+                    "/repos/{}/{repo}/contents/{path}?ref={}",
+                    self.org, head.commit
+                ),
+                token.expose(),
+                None,
+                &[StatusCode::OK],
+            )
+            .await?;
+        let current = STANDARD
+            .decode(file.content.replace('\n', ""))
+            .map_err(|_| GitHubError::Answer("read file"))?;
+        let blob: Sha = self
+            .expect(
+                "create blob",
+                Method::POST,
+                &format!("/repos/{}/{repo}/git/blobs", self.org),
+                token.expose(),
+                Some(
+                    &json!({ "content": STANDARD.encode(change(&current)), "encoding": "base64" }),
+                ),
+                &[StatusCode::CREATED],
+            )
+            .await?;
+        let tree: Sha = self
+            .expect(
+                "create tree",
+                Method::POST,
+                &format!("/repos/{}/{repo}/git/trees", self.org),
+                token.expose(),
+                Some(&json!({
+                    "base_tree": head.tree,
+                    "tree": [{ "path": path, "mode": "100644", "type": "blob", "sha": blob.sha }],
+                })),
+                &[StatusCode::CREATED],
+            )
+            .await?;
+        self.advance(repo, branch, &head.commit, &tree.sha, message, &token)
+            .await
+    }
+
+    /// A commit with `tree` on top of `parent`, then the branch moved to it
+    /// without force.
+    async fn advance(
+        &self,
+        repo: &str,
+        branch: &str,
+        parent: &str,
+        tree: &str,
+        message: &str,
+        token: &InstallationToken,
+    ) -> Result<String, GitHubError> {
+        let commit: Sha = self
+            .expect(
+                "create commit",
+                Method::POST,
+                &format!("/repos/{}/{repo}/git/commits", self.org),
+                token.expose(),
+                Some(&json!({ "message": message, "tree": tree, "parents": [parent] })),
+                &[StatusCode::CREATED],
+            )
+            .await?;
+        self.expect::<Value>(
+            "update branch",
+            Method::PATCH,
+            &format!("/repos/{}/{repo}/git/refs/heads/{branch}", self.org),
+            token.expose(),
+            Some(&json!({ "sha": commit.sha, "force": false })),
+            &[StatusCode::OK],
+        )
+        .await?;
+        Ok(commit.sha)
     }
 
     /// Replace `repo`'s topics (lowercase letters, digits and hyphens).
