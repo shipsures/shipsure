@@ -168,8 +168,16 @@ async function previewProject(page: Page, name: string, builderOrigin: string) {
 
   // The preview cannot send the builder's cookie: a request from the
   // preview to the builder carries none, while the builder's own does.
+  // The template's own CSP (connect-src 'self') already stops the request
+  // in the browser, but an app may change its CSP, so the check runs in a
+  // copy of this browser's state with CSP bypassed: it tests the cookie
+  // scoping alone.
+  const checker = await page
+    .context()
+    .browser()!
+    .newContext({ bypassCSP: true, storageState: await page.context().storageState() });
   const cookies: string[] = [];
-  await page.context().route(`${builderOrigin}/v1/me`, async (route) => {
+  await checker.route(`${builderOrigin}/v1/me`, async (route) => {
     cookies.push((await route.request().allHeaders())["cookie"] ?? "");
     await route.continue();
   });
@@ -178,8 +186,14 @@ async function previewProject(page: Page, name: string, builderOrigin: string) {
       () => undefined,
       () => undefined,
     );
-  await page.evaluate(probe, `${builderOrigin}/v1/me`);
-  await preview.evaluate(probe, `${builderOrigin}/v1/me`);
+  const ownPage = await checker.newPage();
+  await ownPage.goto(page.url());
+  await ownPage.evaluate(probe, `${builderOrigin}/v1/me`);
+  await expect.poll(() => cookies.length).toBe(1);
+  const previewPage = await checker.newPage();
+  await previewPage.goto(`${previewOrigin}/`);
+  await expect(previewPage).toHaveTitle("App");
+  await previewPage.evaluate(probe, `${builderOrigin}/v1/me`);
   await expect.poll(() => cookies.length).toBe(2);
   expect(cookies[0], "the builder's own request is signed in").toContain(
     "__Host-shipsure_session=",
@@ -187,7 +201,7 @@ async function previewProject(page: Page, name: string, builderOrigin: string) {
   expect(cookies[1], "the preview's request carries no builder cookie").not.toContain(
     "__Host-shipsure_session",
   );
-  await page.context().unroute(`${builderOrigin}/v1/me`);
+  await checker.close();
 
   // An altered link is refused, and so is a browser without the preview
   // cookie.
