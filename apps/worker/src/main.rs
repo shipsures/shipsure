@@ -196,6 +196,46 @@ async fn main() -> Result<(), StartupError> {
         );
         return Ok(());
     }
+    // The GitHub one-off tasks use no database: they run before the pool is
+    // configured, so their task definition needs no database settings.
+    // `shipsure-worker github-check`: a one-off task the deploy runs (M1.5
+    // acceptance) against the real apps organisation, with the worker's
+    // role, the only one that may read the App key.
+    if env::args().nth(1).as_deref() == Some("github-check") {
+        let gh = github().await.ok_or_else(|| {
+            StartupError::GitHubCheck(
+                "the GitHub App key is not stored; see docs/runbooks/github-app.md".to_owned(),
+            )
+        })?;
+        let run = env::var("CHECK_RUN").unwrap_or_else(|_| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs())
+                .to_string()
+        });
+        let report = repositories::check(&gh, &templates()?, &run)
+            .await
+            .map_err(|e| StartupError::GitHubCheck(e.to_string()))?;
+        tracing::info!(?report, "GitHub check");
+        return if report.passed() {
+            Ok(())
+        } else {
+            Err(StartupError::GitHubCheck(format!("{report:?}")))
+        };
+    }
+    // `shipsure-worker github-cleanup`: a one-off task the deploy runs after
+    // the browser tests: deletes this environment's `e2e-` repositories.
+    if env::args().nth(1).as_deref() == Some("github-cleanup") {
+        let gh = github().await.ok_or_else(|| {
+            StartupError::GitHubCheck("the GitHub App key is not stored".to_owned())
+        })?;
+        let environment = var("ENVIRONMENT")?;
+        let deleted = sessions::cleanup_test_repositories(&gh, &environment)
+            .await
+            .map_err(|e| StartupError::GitHubCheck(e.to_string()))?;
+        tracing::info!(count = deleted.len(), ?deleted, "test repositories deleted");
+        return Ok(());
+    }
     let pool = lazy_pool(&PoolConfig {
         connect: shipsure_db::Connect::from_env()?,
         root_cert: env::var_os("DB_ROOT_CERT").map(Into::into),
@@ -236,44 +276,6 @@ async fn main() -> Result<(), StartupError> {
             "restored copy read"
         );
         return report.verdict().map_err(StartupError::Restore);
-    }
-    // `shipsure-worker github-check`: a one-off task the deploy runs (M1.5
-    // acceptance) against the real apps organisation, with the worker's
-    // role, the only one that may read the App key.
-    if env::args().nth(1).as_deref() == Some("github-check") {
-        let gh = github().await.ok_or_else(|| {
-            StartupError::GitHubCheck(
-                "the GitHub App key is not stored; see docs/runbooks/github-app.md".to_owned(),
-            )
-        })?;
-        let run = env::var("CHECK_RUN").unwrap_or_else(|_| {
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs())
-                .to_string()
-        });
-        let report = repositories::check(&gh, &templates()?, &run)
-            .await
-            .map_err(|e| StartupError::GitHubCheck(e.to_string()))?;
-        tracing::info!(?report, "GitHub check");
-        return if report.passed() {
-            Ok(())
-        } else {
-            Err(StartupError::GitHubCheck(format!("{report:?}")))
-        };
-    }
-    // `shipsure-worker github-cleanup`: a one-off task the deploy runs after
-    // the browser tests: deletes this environment's `e2e-` repositories.
-    if env::args().nth(1).as_deref() == Some("github-cleanup") {
-        let gh = github().await.ok_or_else(|| {
-            StartupError::GitHubCheck("the GitHub App key is not stored".to_owned())
-        })?;
-        let environment = var("ENVIRONMENT")?;
-        let deleted = sessions::cleanup_test_repositories(&gh, &environment)
-            .await
-            .map_err(|e| StartupError::GitHubCheck(e.to_string()))?;
-        tracing::info!(count = deleted.len(), ?deleted, "test repositories deleted");
-        return Ok(());
     }
     let mut repositories = Repositories::new(github().await, templates()?);
     if let Ok(environment) = env::var("ENVIRONMENT") {
