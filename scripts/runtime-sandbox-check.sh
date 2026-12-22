@@ -16,6 +16,8 @@ api_ip="$(aws ecs describe-tasks --cluster "$cluster" --tasks "$api_task" \
   --query "tasks[0].attachments[0].details[?name=='privateIPv4Address'].value | [0]" --output text)"
 [[ "$api_ip" =~ ^[0-9.]+$ ]] || { echo "no API task address to probe" >&2; exit 1; }
 
+jq -e '.sandbox_check.value.subnets | length > 0' "$outputs" > /dev/null \
+  || { echo "the runtime outputs have no sandbox_check (infra/platform/runtime/outputs.tf)" >&2; exit 1; }
 sandbox_cluster="$(jq -r .sandbox_check.value.cluster "$outputs")"
 task_definition="$(jq -r .sandbox_check.value.task_definition "$outputs")"
 network="$(jq -c '{awsvpcConfiguration: {subnets: .sandbox_check.value.subnets, securityGroups: .sandbox_check.value.security_groups, assignPublicIp: "DISABLED"}}' "$outputs")"
