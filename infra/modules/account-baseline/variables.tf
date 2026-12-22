@@ -8,3 +8,14 @@ variable "config_exclude_resource_types" {
   type        = list(string)
   default     = []
 }
+
+variable "config_recording_frequency" {
+  description = "AWS Config recording frequency: CONTINUOUS or DAILY (decision 0042)."
+  type        = string
+  default     = "CONTINUOUS"
+
+  validation {
+    condition     = contains(["CONTINUOUS", "DAILY"], var.config_recording_frequency)
+    error_message = "CONTINUOUS or DAILY."
+  }
+}

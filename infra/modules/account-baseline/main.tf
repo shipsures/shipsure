@@ -46,6 +46,12 @@ resource "aws_config_configuration_recorder" "this" {
       use_only = length(var.config_exclude_resource_types) > 0 ? "EXCLUSION_BY_RESOURCE_TYPES" : "ALL_SUPPORTED_RESOURCE_TYPES"
     }
   }
+
+  # CONTINUOUS records every change; DAILY records each changed resource at
+  # most once a day (decision 0042).
+  recording_mode {
+    recording_frequency = var.config_recording_frequency
+  }
 }
 
 resource "aws_config_delivery_channel" "this" {

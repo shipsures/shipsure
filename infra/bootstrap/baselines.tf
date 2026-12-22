@@ -1,13 +1,16 @@
 # Account baseline: S3 Block Public Access, default EBS encryption, IMDSv2,
 # AWS Config recording to the log bucket (decision 0029: one account).
 # Temporary environments churn network interfaces; not recording them keeps
-# Config costs inside the budget.
+# Config costs inside the budget. Recording is daily, not continuous
+# (decision 0042): continuous recording of temporary environments cost
+# USD 11.93 in three days of December 2026.
 
 module "baseline" {
   source = "../modules/account-baseline"
 
   config_bucket_name            = aws_s3_bucket.logs.id
   config_exclude_resource_types = ["AWS::EC2::NetworkInterface"]
+  config_recording_frequency    = "DAILY"
 
   depends_on = [aws_s3_bucket_policy.logs, aws_kms_key.state]
 }
