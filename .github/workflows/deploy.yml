@@ -253,7 +253,13 @@ jobs:
         run: |
           cluster="$(jq -r .cluster.value outputs.json)"
           mapfile -t services < <(jq -r '.services.value[]' outputs.json)
-          aws ecs wait services-stable --cluster "$cluster" --services "${services[@]}"
+          if ! aws ecs wait services-stable --cluster "$cluster" --services "${services[@]}"; then
+            # Name what did not settle before the environment is destroyed.
+            aws ecs describe-services --cluster "$cluster" --services "${services[@]}" \
+              --query 'services[?runningCount!=desiredCount || length(deployments)!=`1`].{service: serviceName, running: runningCount, desired: desiredCount, events: events[:5].message}' \
+              --output json | sed -E 's/[0-9]{12}/<id>/g'
+            exit 1
+          fi
           echo "services stable: ${services[*]}"
       - name: Sandbox network check (M1.6)
         run: bash ../../../scripts/runtime-sandbox-check.sh outputs.json | tee -a "$GITHUB_STEP_SUMMARY"
