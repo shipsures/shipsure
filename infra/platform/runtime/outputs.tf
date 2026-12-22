@@ -37,3 +37,13 @@ output "user_pool_id" {
   description = "Cognito user pool for the deploy check's test user."
   value       = module.runtime.user_pool_id
 }
+
+output "preview_url" {
+  description = "The preview proxy's own address (decision 0041)."
+  value       = module.runtime.preview_url
+}
+
+output "sandbox_check" {
+  description = "The deploy's sandbox check: task definition, cluster and network (decision 0041)."
+  value       = module.runtime.sandbox_check
+}
