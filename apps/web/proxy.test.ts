@@ -11,6 +11,15 @@ describe("content security policy", () => {
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("object-src 'none'");
     expect(csp).toContain("form-action 'self';");
+    expect(csp).toContain("frame-src 'none'");
+  });
+  it("lets the builder frame only the preview origin", () => {
+    const preview = "https://d123.cloudfront.net";
+    const csp = contentSecurityPolicy("abc", false, null, signInOrigin(preview));
+    expect(csp).toContain(`frame-src ${preview};`);
+    expect(contentSecurityPolicy("abc", false, null, signInOrigin("http://x.example"))).toContain(
+      "frame-src 'none'",
+    );
   });
   it("lets sign-out forms redirect only to the sign-in provider", () => {
     const origin = "https://x.auth.eu-north-1.amazoncognito.com";

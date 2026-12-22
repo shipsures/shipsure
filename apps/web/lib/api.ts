@@ -187,3 +187,24 @@ export const Session = z.object({
 });
 export type Session = z.infer<typeof Session>;
 export const PreviewLink = z.object({ url: z.string().url().max(1000) });
+
+// --- The builder: chat, checkpoints and undo (M1.7) --------------------------
+
+export const Message = z.object({
+  id: Id,
+  author: z.enum(["customer", "agent", "system"]),
+  content: z.string().max(16000),
+  created_at: z.string().max(40),
+});
+export type Message = z.infer<typeof Message>;
+export const MessagePage = z.object({ items: z.array(Message) });
+
+export const Checkpoint = z.object({
+  id: Id,
+  kind: z.enum(["change", "undo"]),
+  summary: z.string().max(200),
+  undoes: Id.nullish(),
+  created_at: z.string().max(40),
+});
+export type Checkpoint = z.infer<typeof Checkpoint>;
+export const CheckpointPage = z.object({ items: z.array(Checkpoint) });

@@ -227,7 +227,7 @@ pub struct SessionStart {
     pub sandbox: Option<String>,
 }
 
-fn worker_scope(workspace: &WorkspaceId) -> Scope {
+pub(crate) fn worker_scope(workspace: &WorkspaceId) -> Scope {
     Scope {
         user: None,
         workspace: Some(workspace.clone()),

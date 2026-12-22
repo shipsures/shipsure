@@ -79,6 +79,7 @@ Each option and why it was not chosen.
 | [0040](0040-app-repositories-on-github.md) | App repositories in a free GitHub organisation, public for now; the platform GitHub App, rulesets, scoped tokens, signed webhooks | Accepted (PR #62) |
 | [0041](0041-sandbox-egress-and-preview.md) | Sandboxes, the egress proxy and the preview proxy: sandbox VPC, DNS Firewall, preview tokens, one sandbox per tester, idle stop | Accepted (PR #63) |
 | [0042](0042-config-daily-recording.md) | AWS Config records daily while on the Free plan; the December 2026 budget brake | Proposed |
+| [0043](0043-builder-chat-checkpoints-and-undo.md) | The builder: chat with the key check, checkpoints and undo as new commits, the event stream, the preview in a frame | Proposed |
 
 ## Open owner decisions
 

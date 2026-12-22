@@ -26,7 +26,7 @@ use shipsure_domain::{
 };
 
 use crate::{
-    AppState, admin, auth::Caller, health, me, openapi, problem::ApiError, projects,
+    AppState, admin, auth::Caller, chat, health, me, openapi, problem::ApiError, projects,
     ratelimit::Limit, sessions, signin, webhooks, workspaces,
 };
 
@@ -225,6 +225,43 @@ fn workspace_routes() -> Vec<RouteSpec> {
             permission: Permission::Workspace(Role::Editor),
             limit: Limit::signed_in(30),
             register: |r| r.to(sessions::stop),
+        },
+        // The builder (M1.7, decision 0043): messages are limited per
+        // person (TM-052) and checked for key-like text (TM-006).
+        RouteSpec {
+            method: Method::POST,
+            path: "/v1/workspaces/{workspace_id}/sessions/{session_id}/messages",
+            permission: Permission::Workspace(Role::Editor),
+            limit: Limit::signed_in(20),
+            register: |r| r.to(chat::post_message),
+        },
+        RouteSpec {
+            method: Method::GET,
+            path: "/v1/workspaces/{workspace_id}/sessions/{session_id}/messages",
+            permission: Permission::Workspace(Role::Editor),
+            limit: Limit::signed_in(120),
+            register: |r| r.to(chat::list_messages),
+        },
+        RouteSpec {
+            method: Method::GET,
+            path: "/v1/workspaces/{workspace_id}/sessions/{session_id}/checkpoints",
+            permission: Permission::Workspace(Role::Editor),
+            limit: Limit::signed_in(120),
+            register: |r| r.to(chat::list_checkpoints),
+        },
+        RouteSpec {
+            method: Method::POST,
+            path: "/v1/workspaces/{workspace_id}/sessions/{session_id}/checkpoints/{checkpoint_id}/undo",
+            permission: Permission::Workspace(Role::Editor),
+            limit: Limit::signed_in(20),
+            register: |r| r.to(chat::undo),
+        },
+        RouteSpec {
+            method: Method::GET,
+            path: "/v1/workspaces/{workspace_id}/sessions/{session_id}/events",
+            permission: Permission::Workspace(Role::Editor),
+            limit: Limit::signed_in(30),
+            register: |r| r.to(chat::events),
         },
         RouteSpec {
             method: Method::GET,

@@ -65,6 +65,11 @@ async fn dev_server(port: u16) -> Arc<Mutex<Vec<(String, String, String)>>> {
                     .unwrap()
                     .push((req.path().to_owned(), header("host"), header("cookie")));
                 HttpResponse::Ok()
+                    .insert_header((
+                        "content-security-policy",
+                        "default-src 'self'; frame-ancestors 'none'; img-src 'self'",
+                    ))
+                    .insert_header(("x-frame-options", "DENY"))
                     .insert_header(("set-cookie", format!("{COOKIE_NAME}=stolen; Path=/")))
                     .insert_header(("set-cookie", "app=1; Path=/"))
                     .body("<title>App</title>")
@@ -90,9 +95,12 @@ fn proxy_with(
             vec![Cidr::parse(cidr).unwrap()],
             Fixed(Arc::new(locations)),
         )
-        .unwrap(),
+        .unwrap()
+        .framed_by(BUILDER),
     )
 }
+
+const BUILDER: &str = "https://builder.example.test/";
 
 fn cookie_for(session: &str) -> String {
     PreviewKeys::new(&KEY)
@@ -132,7 +140,13 @@ async fn entry_sets_a_host_only_cookie_and_refuses_bad_tokens() {
         set.starts_with(&format!("{COOKIE_NAME}=v1.cookie.{SES_A}.")),
         "{set}"
     );
-    for attribute in ["HttpOnly", "Secure", "SameSite=Lax", "Path=/"] {
+    for attribute in [
+        "HttpOnly",
+        "Secure",
+        "SameSite=None",
+        "Partitioned",
+        "Path=/",
+    ] {
         assert!(set.contains(attribute), "{attribute} missing in {set}");
     }
     assert!(
@@ -311,6 +325,21 @@ async fn a_forwarded_request_carries_the_preview_host_and_never_the_preview_cook
         vec!["app=1; Path=/".to_owned()],
         "the app may not set the preview cookie"
     );
+    // Only the builder may frame the preview; the app's own frame rules
+    // are replaced, its other rules kept.
+    assert!(res.headers().get("x-frame-options").is_none());
+    let policies: Vec<String> = res
+        .headers()
+        .get_all("content-security-policy")
+        .map(|v| v.to_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        policies,
+        vec![
+            "default-src 'self'; img-src 'self'".to_owned(),
+            "frame-ancestors https://builder.example.test".to_owned(),
+        ]
+    );
     let body = test::read_body(res).await;
     assert_eq!(&body[..], b"<title>App</title>");
     let seen = seen.lock().unwrap();
@@ -318,4 +347,51 @@ async fn a_forwarded_request_carries_the_preview_host_and_never_the_preview_cook
     assert_eq!(path, "/page");
     assert_eq!(host, "preview.example.test");
     assert_eq!(cookie, "app=keep");
+}
+
+#[actix_web::test]
+async fn the_proxys_own_pages_may_be_framed_by_the_builder_only() {
+    let app = test::init_service(
+        App::new()
+            .app_data(proxy_with(HashMap::new(), "10.120.0.0/16"))
+            .configure(configure::<Fixed>),
+    )
+    .await;
+    let res = test::call_service(&app, test::TestRequest::get().uri("/").to_request()).await;
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    let csp = res
+        .headers()
+        .get("content-security-policy")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(
+        csp.ends_with("frame-ancestors https://builder.example.test"),
+        "{csp}"
+    );
+    assert!(res.headers().get("x-frame-options").is_none());
+
+    // Without a builder origin, or with anything that is not a bare https
+    // origin, nothing may frame the proxy.
+    for origin in [
+        None,
+        Some("http://builder.example.test"),
+        Some("https://a.test/x?y"),
+    ] {
+        let mut proxy = Proxy::new(
+            "preview.example.test".to_owned(),
+            PreviewKeys::new(&KEY).unwrap(),
+            vec![],
+            Fixed(Arc::new(HashMap::new())),
+        )
+        .unwrap();
+        if let Some(o) = origin {
+            proxy = proxy.framed_by(o);
+        }
+        assert_eq!(
+            proxy.frame_ancestors(),
+            "frame-ancestors 'none'",
+            "{origin:?}"
+        );
+    }
 }

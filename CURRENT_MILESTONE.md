@@ -37,15 +37,15 @@
 
 ## Next
 
-1. **M1.7:**
-   - the builder: chat and preview panels, a status strip, server-sent events per session, Swedish first;
-   - checkpoints, with undo as a new commit;
-   - the key detector in chat;
-   - message limits.
-   It carries over:
-   - the notice that the app's code is public (0040);
-   - live reload over WebSockets in the preview proxy, which M1.8 needs (the preview proxy answers 501 today);
-   - printing `sandbox_ready_seconds` in the deploy.
+1. **M1.7** is built in this pull request (#72, decision 0043; `docs/progress/2026-12-22-feat-m1-7-builder.md`):
+   - the builder page with chat, the preview frame, history and undo, and the key check;
+   - message and stream limits;
+   - the `sandbox_ready_seconds` step in the deploy.
+
+   **Still open:**
+   - its staging run after the merge;
+   - live reload over WebSockets (moved to M1.8);
+   - sandbox tokens expire after an hour (0043 §3).
 2. **M1.8:** two decision notes first (agent framework, model proxy). Re-check Bedrock billing before it.
 3. **Carry-overs:** two alert proofs need the owner (root sign-in, sign-in without MFA).
 

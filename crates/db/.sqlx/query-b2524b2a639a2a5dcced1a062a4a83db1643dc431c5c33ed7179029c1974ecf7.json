@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.repository, s.working_branch, c.commit_sha, c.summary\n         FROM checkpoints c\n         JOIN builder_sessions s ON s.workspace_id = c.workspace_id AND s.id = c.session_id\n         JOIN projects p ON p.workspace_id = s.workspace_id AND p.id = s.project_id\n         WHERE c.id = $1 AND c.session_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "repository",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects",
+            "name": "repository"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "working_branch",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "builder_sessions",
+            "name": "working_branch"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "commit_sha",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "checkpoints",
+            "name": "commit_sha"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "summary",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "checkpoints",
+            "name": "summary"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b2524b2a639a2a5dcced1a062a4a83db1643dc431c5c33ed7179029c1974ecf7"
+}

@@ -228,6 +228,8 @@ Acceptance
 
 ### M1.7 Builder interface (Swedish first) with checkpoints and undo
 
+> **Design 2026-12-22** ([0043](../decisions/0043-builder-chat-checkpoints-and-undo.md), proposed): checkpoints are rows for commits on `work/<session>`; undo is a new commit restoring the tree from before a checkpoint, and the sandbox fast-forwards to it; live updates by server-sent events; the preview in a frame through a partitioned cookie and builder-only `frame-ancestors`; the browser test seeds its checkpoint with a one-off worker task limited to test repositories.
+
 Deliverables (plan section 8, "What the customer sees")
 - **The builder:**
   - a chat panel and a preview panel;

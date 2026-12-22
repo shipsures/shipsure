@@ -4,6 +4,7 @@
 //! same transaction as its effects.
 #![forbid(unsafe_code)]
 
+pub mod checkpoints;
 pub mod repositories;
 pub mod sessions;
 pub mod templates;
@@ -122,7 +123,8 @@ fn ping(envelope: &Envelope) -> Result<(), WorkerError> {
 }
 
 /// The platform's handler: pings, creating project repositories (M1.5)
-/// and starting and stopping builder sandboxes (M1.6).
+/// starting and stopping builder sandboxes (M1.6) and undoing checkpoints
+/// (M1.7).
 #[derive(Debug, Clone)]
 pub struct PlatformHandler {
     /// Database pool.
@@ -155,6 +157,12 @@ impl Handler for PlatformHandler {
             }
             shipsure_db::builder::SESSION_STOP_TOPIC => {
                 self.sessions()?.stop(&self.pool, &envelope.payload).await
+            }
+            shipsure_db::chat::CHECKPOINT_UNDO_TOPIC => {
+                let github = self.repositories.github().ok_or_else(|| {
+                    WorkerError::Handler("the GitHub App key is not stored yet".to_owned())
+                })?;
+                checkpoints::undo(&self.pool, &github, &envelope.payload).await
             }
             _ => ping(envelope),
         }

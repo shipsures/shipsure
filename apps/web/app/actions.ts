@@ -10,6 +10,7 @@ import { redirect } from "next/navigation";
 import {
   type AnswerValue,
   CreatedInvitation,
+  Message,
   PreviewLink,
   Project,
   RecommendationView,
@@ -315,6 +316,72 @@ export async function stopPreview(
   const result = await callApi(
     ctx.apiBase,
     `/v1/workspaces/${workspace}/sessions/${session}/stop`,
+    {
+      sessionId: ctx.sessionId,
+      method: "POST",
+      origin: ctx.origin,
+    },
+  );
+  if (result.kind === "ok") return { ok: true };
+  if (result.kind === "signed-out") return { ok: false, message: t(ctx.locale, "signedOut") };
+  if (result.kind === "unavailable") return { ok: false, message: t(ctx.locale, "unavailable") };
+  return { ok: false, message: sessionRefusal(ctx.locale, result.status, result.problem) };
+}
+
+// --- The builder: chat and undo (M1.7) --------------------------------------
+
+export type SendResult = { ok: true; message: Message } | { ok: false; message: string };
+
+/**
+ * Send a chat message. The API refuses key-like text before storing it
+ * (TM-006); the browser never sees why beyond the plain message.
+ */
+export async function sendMessage(
+  workspace: string,
+  session: string,
+  content: string,
+  key: string,
+): Promise<SendResult> {
+  const ctx = await requestContext();
+  if (!ID.test(workspace) || !ID.test(session) || typeof content !== "string")
+    return { ok: false, message: t(ctx.locale, "notAllowed") };
+  const result = await callApi(
+    ctx.apiBase,
+    `/v1/workspaces/${workspace}/sessions/${session}/messages`,
+    {
+      sessionId: ctx.sessionId,
+      method: "POST",
+      body: { content: content.slice(0, 5000) },
+      origin: ctx.origin,
+      idempotencyKey:
+        typeof key === "string" && key.length > 0 && key.length <= 128 ? key : undefined,
+      schema: Message,
+    },
+  );
+  if (result.kind === "ok") return { ok: true, message: result.data };
+  if (result.kind === "signed-out") return { ok: false, message: t(ctx.locale, "signedOut") };
+  if (result.kind === "unavailable") return { ok: false, message: t(ctx.locale, "unavailable") };
+  if (result.problem === "urn:shipsure:problem:secret-in-message")
+    return { ok: false, message: t(ctx.locale, "chatSecret") };
+  if (result.problem === "urn:shipsure:problem:message-too-long")
+    return { ok: false, message: t(ctx.locale, "chatTooLong") };
+  if (result.problem === "urn:shipsure:problem:not-ready")
+    return { ok: false, message: t(ctx.locale, "chatEnded") };
+  return { ok: false, message: t(ctx.locale, refusal(result.status, {})) };
+}
+
+/** Undo a checkpoint: the worker adds a commit restoring the earlier state. */
+export async function undoCheckpoint(
+  workspace: string,
+  session: string,
+  checkpoint: string,
+): Promise<{ ok: boolean; message?: string }> {
+  const ctx = await requestContext();
+  if (!ID.test(workspace) || !ID.test(session) || !ID.test(checkpoint))
+    return { ok: false, message: t(ctx.locale, "notAllowed") };
+  const result = await callApi(
+    ctx.apiBase,
+    `/v1/workspaces/${workspace}/sessions/${session}/checkpoints/${checkpoint}/undo`,
     {
       sessionId: ctx.sessionId,
       method: "POST",

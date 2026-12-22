@@ -9,6 +9,10 @@
 //!   for the session's running sandbox and forwards to that sandbox's
 //!   private address and preview port, and only if the address is inside
 //!   the sandbox subnets. Nothing in the request picks the destination.
+//! - With a builder origin set (decision 0043), the builder may show the
+//!   preview in a frame: every response allows framing by that origin only,
+//!   and the preview cookie is partitioned (CHIPS), so it exists only under
+//!   the site that set it: the preview itself, or the builder's frame.
 #![forbid(unsafe_code)]
 
 use std::{
@@ -64,6 +68,9 @@ pub struct Proxy<L> {
     pub locator: L,
     /// Forwards requests (no proxy, no redirects).
     pub client: reqwest::Client,
+    /// `frame-ancestors` for every response: `'none'`, or the builder's
+    /// origin.
+    frame_ancestors: String,
     cache: Mutex<HashMap<String, (SandboxAddress, Instant)>>,
 }
 
@@ -98,8 +105,25 @@ impl<L: Locate> Proxy<L> {
             sandbox_cidrs,
             locator,
             client,
+            frame_ancestors: "frame-ancestors 'none'".to_owned(),
             cache: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Let the builder at `origin` (`https://host`) show previews in a
+    /// frame. Anything that is not a bare https origin is ignored.
+    #[must_use]
+    pub fn framed_by(mut self, origin: &str) -> Self {
+        if let Some(origin) = bare_https_origin(origin) {
+            self.frame_ancestors = format!("frame-ancestors {origin}");
+        }
+        self
+    }
+
+    /// The `frame-ancestors` directive every response carries.
+    #[must_use]
+    pub fn frame_ancestors(&self) -> &str {
+        &self.frame_ancestors
     }
 
     /// Whether `addr` may be forwarded to: inside the sandbox subnets, on a
@@ -138,19 +162,44 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-const PAGE_HEADERS: [(&str, &str); 5] = [
-    (
-        "content-security-policy",
-        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
-    ),
+/// `https://host[:port]` with nothing else, lowercased; `None` otherwise.
+fn bare_https_origin(value: &str) -> Option<String> {
+    let rest = value
+        .trim()
+        .trim_end_matches('/')
+        .strip_prefix("https://")?;
+    let ok = !rest.is_empty()
+        && rest
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b':');
+    ok.then(|| format!("https://{}", rest.to_ascii_lowercase()))
+}
+
+const PAGE_HEADERS: [(&str, &str); 3] = [
     ("x-content-type-options", "nosniff"),
     ("referrer-policy", "no-referrer"),
     ("cache-control", "no-store"),
-    ("x-frame-options", "DENY"),
 ];
 
+/// A content security policy without its `frame-ancestors` directive, or
+/// `None` if nothing else is left.
+fn without_frame_ancestors(policy: &str) -> Option<String> {
+    let kept: Vec<&str> = policy
+        .split(';')
+        .map(str::trim)
+        .filter(|d| {
+            !d.is_empty()
+                && !d
+                    .split_ascii_whitespace()
+                    .next()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("frame-ancestors"))
+        })
+        .collect();
+    (!kept.is_empty()).then(|| kept.join("; "))
+}
+
 /// A small page of the proxy's own, in Swedish with English below.
-fn page(status: StatusCode, sv: &str, en: &str, refresh: bool) -> HttpResponse {
+fn page(status: StatusCode, sv: &str, en: &str, refresh: bool, frame: &str) -> HttpResponse {
     let meta = if refresh {
         r#"<meta http-equiv="refresh" content="5">"#
     } else {
@@ -164,24 +213,30 @@ fn page(status: StatusCode, sv: &str, en: &str, refresh: bool) -> HttpResponse {
     for (k, v) in PAGE_HEADERS {
         res.insert_header((k, v));
     }
+    res.insert_header((
+        "content-security-policy",
+        format!("default-src 'none'; style-src 'unsafe-inline'; {frame}"),
+    ));
     res.content_type("text/html; charset=utf-8").body(body)
 }
 
-fn not_signed_in() -> HttpResponse {
+fn not_signed_in(frame: &str) -> HttpResponse {
     page(
         StatusCode::UNAUTHORIZED,
         "Öppna förhandsvisningen från byggaren igen.",
         "Open the preview from the builder again.",
         false,
+        frame,
     )
 }
 
-fn not_ready() -> HttpResponse {
+fn not_ready(frame: &str) -> HttpResponse {
     page(
         StatusCode::SERVICE_UNAVAILABLE,
         "Förhandsvisningen startar eller är stoppad. Sidan laddas om av sig själv.",
         "The preview is starting or has stopped. This page reloads by itself.",
         true,
+        frame,
     )
 }
 
@@ -198,24 +253,31 @@ async fn enter<L: Locate>(
     let now = now();
     let Ok(grant) = proxy.keys.verify(Kind::Enter, &query.token, now) else {
         tracing::warn!("preview entry refused");
-        return not_signed_in();
+        return not_signed_in(proxy.frame_ancestors());
     };
     let Ok(cookie_token) = proxy
         .keys
         .issue(Kind::Cookie, &grant.session, &grant.user, now)
     else {
-        return not_signed_in();
+        return not_signed_in(proxy.frame_ancestors());
     };
     tracing::info!(session_id = %grant.session, user_id = %grant.user, "preview opened");
     // Host-only (no Domain), so it never reaches another host (TM-011).
+    // Partitioned: it exists only under the top-level site that set it, so
+    // it works in the builder's frame and is never sent when another site
+    // embeds or calls the preview (decision 0043).
     let cookie = format!(
-        "{COOKIE_NAME}={cookie_token}; Path=/; Max-Age={}; Secure; HttpOnly; SameSite=Lax",
+        "{COOKIE_NAME}={cookie_token}; Path=/; Max-Age={}; Secure; HttpOnly; SameSite=None; Partitioned",
         Kind::Cookie.ttl()
     );
     let mut res = HttpResponse::SeeOther();
     for (k, v) in PAGE_HEADERS {
         res.insert_header((k, v));
     }
+    res.insert_header((
+        "content-security-policy",
+        format!("default-src 'none'; {}", proxy.frame_ancestors()),
+    ));
     res.insert_header((header::LOCATION, "/"))
         .insert_header((header::SET_COOKIE, cookie))
         .finish()
@@ -286,12 +348,13 @@ async fn forward<L: Locate>(
             "Sidan finns inte.",
             "Not found.",
             false,
+            proxy.frame_ancestors(),
         );
     }
     let Some(grant) =
         preview_cookie(&req).and_then(|c| proxy.keys.verify(Kind::Cookie, c, now()).ok())
     else {
-        return not_signed_in();
+        return not_signed_in(proxy.frame_ancestors());
     };
     if req.headers().contains_key(header::UPGRADE) {
         // Live reload over WebSockets arrives with live edits (M1.8).
@@ -299,10 +362,10 @@ async fn forward<L: Locate>(
     }
     let addr = match proxy.address(&grant.session).await {
         Ok(Some(addr)) => addr,
-        Ok(None) => return not_ready(),
+        Ok(None) => return not_ready(proxy.frame_ancestors()),
         Err(error) => {
             tracing::warn!(%error, "sandbox lookup failed");
-            return not_ready();
+            return not_ready(proxy.frame_ancestors());
         }
     };
     if !proxy.allowed(addr) {
@@ -333,7 +396,7 @@ async fn forward<L: Locate>(
     let upstream = match out.send().await {
         Ok(r) => r,
         // The development server is not listening yet.
-        Err(_) => return not_ready(),
+        Err(_) => return not_ready(proxy.frame_ancestors()),
     };
     let status =
         StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
@@ -341,6 +404,17 @@ async fn forward<L: Locate>(
     for (name, value) in upstream.headers() {
         let n = name.as_str();
         if DROP_RESPONSE.contains(&n) || n == "content-length" {
+            continue;
+        }
+        // Framing is the proxy's decision: the app's own frame rules are
+        // replaced by the builder-only one below.
+        if n == "x-frame-options" {
+            continue;
+        }
+        if n == "content-security-policy" {
+            if let Some(kept) = value.to_str().ok().and_then(without_frame_ancestors) {
+                res.append_header((n, kept));
+            }
             continue;
         }
         // The previewed app may not replace or read the preview cookie.
@@ -353,6 +427,7 @@ async fn forward<L: Locate>(
         }
         res.append_header((n, value.as_bytes()));
     }
+    res.append_header(("content-security-policy", proxy.frame_ancestors()));
     if upstream
         .content_length()
         .is_some_and(|l| l > MAX_RESPONSE_BODY as u64)

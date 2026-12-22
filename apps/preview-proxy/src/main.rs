@@ -1,6 +1,7 @@
 //! Preview proxy entry point (decision 0041). Settings: `BIND_ADDR`
 //! (default `0.0.0.0:8080`), `PREVIEW_HOST`, `PREVIEW_KEY` (injected from
-//! Secrets Manager), `SANDBOX_CLUSTER`, `SANDBOX_CIDRS`.
+//! Secrets Manager), `SANDBOX_CLUSTER`, `SANDBOX_CIDRS`, and `BUILDER_ORIGIN`
+//! (the builder that may show previews in a frame; decision 0043).
 //! `shipsure-preview-proxy healthcheck` is the container health check.
 #![forbid(unsafe_code)]
 
@@ -53,7 +54,12 @@ async fn main() -> Result<(), StartupError> {
         security_group: String::new(),
     })
     .await;
-    let proxy = web::Data::new(Proxy::new(var("PREVIEW_HOST")?, keys, cidrs, locator)?);
+    let mut proxy = Proxy::new(var("PREVIEW_HOST")?, keys, cidrs, locator)?;
+    if let Ok(origin) = env::var("BUILDER_ORIGIN") {
+        proxy = proxy.framed_by(&origin);
+    }
+    tracing::info!(frame = proxy.frame_ancestors(), "framing");
+    let proxy = web::Data::new(proxy);
     tracing::info!(%bind, "preview proxy listening");
     HttpServer::new(move || {
         App::new()

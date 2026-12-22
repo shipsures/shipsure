@@ -30,6 +30,7 @@ fn unreachable_db() -> Result<AppState, shipsure_db::DbError> {
         github_webhook_secret: None,
         preview: None,
         sandbox_limit: 1,
+        streams: std::sync::Arc::default(),
         directory: std::sync::Arc::new(
             shipsure_providers::directory::memory::MemoryDirectory::default(),
         ),
@@ -83,6 +84,7 @@ async fn readyz_is_ready_when_the_database_answers() {
         github_webhook_secret: None,
         preview: None,
         sandbox_limit: 1,
+        streams: std::sync::Arc::default(),
         directory: std::sync::Arc::new(
             shipsure_providers::directory::memory::MemoryDirectory::default(),
         ),

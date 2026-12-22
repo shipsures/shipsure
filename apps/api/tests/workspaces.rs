@@ -82,6 +82,7 @@ async fn harness() -> Harness {
             github_webhook_secret: None,
             preview: None,
             sandbox_limit: 1,
+            streams: std::sync::Arc::default(),
         },
         issuer,
         admin,
@@ -171,12 +172,14 @@ fn request_for(spec: &routes::RouteSpec, workspace: &str, member: &str) -> (Stri
         .replace("{workspace_id}", workspace)
         .replace("{user_id}", member)
         .replace("{project_id}", "prj_00000000000000000000000000")
-        .replace("{session_id}", "ses_00000000000000000000000000");
+        .replace("{session_id}", "ses_00000000000000000000000000")
+        .replace("{checkpoint_id}", "chk_00000000000000000000000000");
     let body = match (spec.method.as_str(), spec.path) {
         ("POST", p) if p.ends_with("/invitations") => {
             Some(json!({ "email": email("newcomer"), "role": "viewer" }))
         }
         ("PUT", _) => Some(json!({ "role": "viewer" })),
+        ("POST", p) if p.ends_with("/messages") => Some(json!({ "content": "Hej" })),
         ("POST", p) if p.ends_with("/projects") => Some(json!({
             "name": "Intrång", "answers": { "public_pages": "no" }, "choice": "recommended"
         })),
@@ -1283,6 +1286,278 @@ async fn sessions_start_preview_and_stop() {
     let srv = atest::init_service(app(h.state.clone())).await;
     let (status, _) = call(&srv, Method::POST, &preview, Some(&alice.token), None).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+/// A log writer that keeps everything written, to prove what is not logged.
+#[cfg(test)]
+#[derive(Clone, Default)]
+struct Captured(Arc<std::sync::Mutex<Vec<u8>>>);
+
+#[cfg(test)]
+impl std::io::Write for Captured {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().expect("lock").extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
+    type Writer = Self;
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+/// The first chunk of a streaming response.
+#[cfg(test)]
+async fn first_chunk<B: actix_web::body::MessageBody + Unpin>(body: B) -> String {
+    let mut body = std::pin::pin!(body);
+    let chunk = std::future::poll_fn(|cx| body.as_mut().poll_next(cx))
+        .await
+        .expect("a chunk")
+        .map_err(|_| ())
+        .expect("no error");
+    String::from_utf8(chunk.to_vec()).expect("utf-8")
+}
+
+/// The builder (M1.7): messages with idempotency, the key check before
+/// storage and logs (TM-006), checkpoints, undo queued for the worker
+/// (TM-051), the event stream and its per-person limit (TM-052), and
+/// another workspace finding none of it (TM-049).
+#[actix_web::test]
+async fn builder_chat_checkpoints_undo_and_events() {
+    let h = harness().await;
+    let srv = atest::init_service(app(h.state.clone())).await;
+    let alice = h.person("alice").await;
+    let bob = h.person("bob").await;
+    let (_, ws) = call!(&srv, POST, "/v1/workspaces", alice, json!({ "name": "A" })).await;
+    let id = ws["id"].as_str().expect("id").to_owned();
+    let (_, other) = call!(&srv, POST, "/v1/workspaces", bob, json!({ "name": "B" })).await;
+    let bob_ws = other["id"].as_str().expect("id").to_owned();
+    let (_, project) = call!(
+        &srv,
+        POST,
+        format!("/v1/workspaces/{id}/projects"),
+        alice,
+        json!({ "name": "Butik", "answers": { "public_pages": "no" }, "choice": "recommended" })
+    )
+    .await;
+    let project = project["id"].as_str().expect("project").to_owned();
+    shipsure_db::sqlx::query(
+        "UPDATE projects SET repository = 'org/butik', repository_status = 'ready'",
+    )
+    .execute(&h.admin)
+    .await
+    .expect("ready");
+    let (_, session) = call(
+        &srv,
+        Method::POST,
+        &format!("/v1/workspaces/{id}/projects/{project}/sessions"),
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    let sid = session["id"].as_str().expect("session").to_owned();
+    shipsure_db::sqlx::query("UPDATE builder_sessions SET state = 'running'")
+        .execute(&h.admin)
+        .await
+        .expect("running");
+    let messages = format!("/v1/workspaces/{id}/sessions/{sid}/messages");
+
+    // A message, and a retry with the same key stores nothing new.
+    let send = |key: &'static str, content: String| {
+        atest::TestRequest::post()
+            .uri(&messages)
+            .insert_header(("authorization", format!("Bearer {}", alice.token)))
+            .insert_header(("idempotency-key", key))
+            .set_json(json!({ "content": content }))
+            .to_request()
+    };
+    let res = atest::call_service(&srv, send("k1", "Gör rubriken blå".to_owned())).await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let first: Value = atest::read_body_json(res).await;
+    let res = atest::call_service(&srv, send("k1", "Gör rubriken blå".to_owned())).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let again: Value = atest::read_body_json(res).await;
+    assert_eq!(first["id"], again["id"]);
+    assert_eq!(first["author"], "customer");
+
+    // Key-like text is refused, and neither stored nor logged.
+    let key = ["gh", "p_", "Zq9xV2mK7pL4nR8sT1wY3bC6dF0gH5jA2eUk"].concat();
+    let logs = Captured::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(logs.clone())
+        .with_max_level(tracing::Level::TRACE)
+        .finish();
+    let guard = tracing::subscriber::set_default(subscriber);
+    let res = atest::call_service(&srv, send("k2", format!("Här är min nyckel: {key}"))).await;
+    drop(guard);
+    assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let problem: Value = atest::read_body_json(res).await;
+    assert_eq!(problem["type"], "urn:shipsure:problem:secret-in-message");
+    let logged = String::from_utf8(logs.0.lock().expect("lock").clone()).expect("utf-8");
+    assert!(
+        logged.contains("github-token"),
+        "the kind is logged: {logged}"
+    );
+    assert!(!logged.contains(&key), "the key reached the logs");
+    assert!(!logged.contains("min nyckel"), "the text reached the logs");
+    assert_eq!(h.count("SELECT count(*) FROM messages").await, 1);
+    let stored = h
+        .count(&format!(
+            "SELECT count(*) FROM messages WHERE content LIKE '%{}%'",
+            &key[..10]
+        ))
+        .await;
+    assert_eq!(stored, 0);
+
+    // Too long.
+    let res = atest::call_service(&srv, send("k3", "a".repeat(4001))).await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let problem: Value = atest::read_body_json(res).await;
+    assert_eq!(problem["type"], "urn:shipsure:problem:message-too-long");
+
+    let (status, page) = call!(&srv, GET, messages, alice).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(1));
+
+    // A checkpoint (recorded by the worker), listed and undone.
+    let chk = shipsure_domain::ids::CheckpointId::from_u128(time_now() << 64).to_string();
+    shipsure_db::sqlx::query(
+        "INSERT INTO checkpoints (id, workspace_id, session_id, commit_sha, kind, summary)
+         VALUES ($1, $2, $3, $4, 'change', 'Ändrade sidans titel')",
+    )
+    .bind(&chk)
+    .bind(&id)
+    .bind(&sid)
+    .bind("a".repeat(40))
+    .execute(&h.admin)
+    .await
+    .expect("checkpoint");
+    let (status, page) = call!(
+        &srv,
+        GET,
+        format!("/v1/workspaces/{id}/sessions/{sid}/checkpoints"),
+        alice
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(page["items"][0]["id"], chk.as_str());
+    assert_eq!(page["items"][0]["summary"], "Ändrade sidans titel");
+    let undo = format!("/v1/workspaces/{id}/sessions/{sid}/checkpoints/{chk}/undo");
+    let (status, _) = call(&srv, Method::POST, &undo, Some(&alice.token), None).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(
+        h.count("SELECT count(*) FROM outbox WHERE topic = 'checkpoint.undo'")
+            .await,
+        1
+    );
+    assert_eq!(
+        h.count("SELECT count(*) FROM audit_events WHERE action = 'checkpoint.undo_requested'")
+            .await,
+        1
+    );
+    let (status, _) = call(
+        &srv,
+        Method::POST,
+        &format!(
+            "/v1/workspaces/{id}/sessions/{sid}/checkpoints/chk_00000000000000000000000000/undo"
+        ),
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // The event stream starts with the current state.
+    let events = format!("/v1/workspaces/{id}/sessions/{sid}/events");
+    let open = || {
+        atest::TestRequest::get()
+            .uri(&events)
+            .insert_header(("authorization", format!("Bearer {}", alice.token)))
+            .to_request()
+    };
+    let res = atest::call_service(&srv, open()).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        res.headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok()),
+        Some("text/event-stream")
+    );
+    let chunk = first_chunk(res.into_body()).await;
+    assert!(
+        chunk.starts_with("event: session\ndata: {\"state\":\"running\""),
+        "{chunk}"
+    );
+    assert!(
+        chunk.contains("event: message\n") && chunk.contains("Gör rubriken blå"),
+        "{chunk}"
+    );
+    assert!(
+        chunk.contains("event: checkpoint\n") && chunk.contains(&chk),
+        "{chunk}"
+    );
+
+    // At most three open streams per person.
+    let held: Vec<_> =
+        futures_util::future::join_all((0..3).map(|_| atest::call_service(&srv, open()))).await;
+    assert!(held.iter().all(|r| r.status() == StatusCode::OK));
+    let res = atest::call_service(&srv, open()).await;
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    drop(held);
+    let res = atest::call_service(&srv, open()).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    drop(res);
+
+    // Another workspace finds none of it; naming alice's is refused.
+    for (method, path, body) in [
+        (
+            Method::GET,
+            format!("/v1/workspaces/{bob_ws}/sessions/{sid}/messages"),
+            None,
+        ),
+        (
+            Method::POST,
+            format!("/v1/workspaces/{bob_ws}/sessions/{sid}/messages"),
+            Some(json!({ "content": "intrång" })),
+        ),
+        (
+            Method::GET,
+            format!("/v1/workspaces/{bob_ws}/sessions/{sid}/checkpoints"),
+            None,
+        ),
+        (
+            Method::POST,
+            format!("/v1/workspaces/{bob_ws}/sessions/{sid}/checkpoints/{chk}/undo"),
+            None,
+        ),
+        (
+            Method::GET,
+            format!("/v1/workspaces/{bob_ws}/sessions/{sid}/events"),
+            None,
+        ),
+    ] {
+        let (status, _) = call(&srv, method, &path, Some(&bob.token), body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+    }
+    let (status, _) = call!(&srv, GET, events, bob).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(h.count("SELECT count(*) FROM messages").await, 1);
+
+    // After the session ends: no more messages or undo.
+    shipsure_db::sqlx::query("UPDATE builder_sessions SET state = 'stopped'")
+        .execute(&h.admin)
+        .await
+        .expect("stopped");
+    let res = atest::call_service(&srv, send("k4", "Hallå?".to_owned())).await;
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+    let (status, _) = call(&srv, Method::POST, &undo, Some(&alice.token), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
 }
 
 #[cfg(test)]

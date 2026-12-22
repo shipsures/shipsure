@@ -23,7 +23,8 @@ Keep this table current; it is the quick reference for every session. Each row c
 | --- | --- | --- |
 | Product and repository name | **Shipsure**, repository `shipsure`; trademark check open | [0015](docs/decisions/0015-product-name-shipsure.md) |
 | GitHub organisation | `shipsures`; platform repository `shipsures/shipsure`. App repositories in `shipsures-apps` (free plan, public for now) via the App `shipsure-platform` | [0011](docs/decisions/0011-owner-answers-phase-0.md), [0040](docs/decisions/0040-app-repositories-on-github.md) |
-| Builder sandboxes | One Fargate task per session, no task role, in a sandbox VPC with no route out; egress only through the allow-list proxy; previews on their own CloudFront address with signed tokens; one active sandbox per tester, stopped after 15 idle minutes | [0034](docs/decisions/0034-sandboxes-on-fargate.md), [0041](docs/decisions/0041-sandbox-egress-and-preview.md) |
+| Builder sandboxes | One Fargate task per session, no task role, in a sandbox VPC with no route out; egress only through the allow-list proxy; previews on their own CloudFront address with signed tokens, framed only by the builder; one active sandbox per tester, stopped after 15 idle minutes | [0034](docs/decisions/0034-sandboxes-on-fargate.md), [0041](docs/decisions/0041-sandbox-egress-and-preview.md), [0043](docs/decisions/0043-builder-chat-checkpoints-and-undo.md) |
+| Builder | Chat refuses key-like text before storing it; checkpoints are commits on `work/<session>`; undo adds a commit and never rewrites history; live updates by server-sent events | [0043](docs/decisions/0043-builder-chat-checkpoints-and-undo.md) |
 | Market | Sweden first; UI, emails and agent conversation in Swedish, English second; GDPR | [0012](docs/decisions/0012-swedish-market-first.md) |
 | AWS region | `eu-north-1` (Stockholm); AgentCore Runtime available there (spike S2, 2026-12-20) | [0014](docs/decisions/0014-region-eu-north-1.md) |
 | AWS account | **One account on the Free plan, no organisation of our own** (demo build, created 2026-12-19 by "Sign up for AWS (new)"; the old organisation was closed 2026-12-19). Owner signs up by `docs/runbooks/aws-bootstrap.md`. Back to an organisation before Phase 2 | [0029](docs/decisions/0029-demo-build-one-free-account.md) |
@@ -200,7 +201,7 @@ These keep code, docs and decisions in step. A PR that breaks one is not done.
 | Milestone progress | A new note in `docs/progress/` (never `CURRENT_MILESTONE.md` in a feature pull request; see §10) |
 
 **Naming and conventions**
-- Ids: prefixed, sortable (`ws_`, `usr_`, `prj_`, `ses_`, `chg_`, `gd_`, `rev_`, `so_`, `rel_`, `evt_`, `msg_`, `inv_`, `use_`; format in decision 0035). Pick a new prefix in a decision note and add it here.
+- Ids: prefixed, sortable (`ws_`, `usr_`, `prj_`, `ses_`, `chg_`, `gd_`, `rev_`, `so_`, `rel_`, `evt_`, `msg_`, `inv_`, `use_`, `chk_`; format in decision 0035, `chk_` in 0043). Pick a new prefix in a decision note and add it here.
 - Change-request states, exactly: `draft → proposed → checking → auto_approved | needs_review → in_review → approved | changes_requested → deploying → live | failed | rolled_back`.
 - Gate tiers: `T0`, `T1`, `T2`. Status checks: `platform/gate`, `platform/sign-off`. Working branches: `work/<session-id>`.
 - Use the plan's terms (`docs/plan/00-…` Terms table): platform, control plane, customer/workspace, app, builder, agent, build sandbox, manifest, capability, provider, gate, reviewer, sign-off. Don't invent synonyms in code, UI or docs.
