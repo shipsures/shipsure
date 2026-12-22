@@ -1,6 +1,6 @@
 # 0041. Sandboxes, the egress proxy and the preview proxy (M1.6)
 
-- Status: Proposed (accepted when the owner merges the pull request that adds this note)
+- Status: Accepted (PR #63, merged by the owner 2026-12-21)
 - Date: 2026-12-21
 - Deciders: owner
 - Builds on: 0034 (sandboxes as Fargate tasks), 0040 (app repositories), 0033 (testers only)
