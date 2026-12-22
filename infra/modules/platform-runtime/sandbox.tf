@@ -117,13 +117,22 @@ resource "aws_vpc_security_group_ingress_rule" "sandbox_from_preview" {
   referenced_security_group_id = aws_security_group.preview_proxy.id
 }
 
-resource "aws_vpc_security_group_ingress_rule" "sandbox_endpoints_from_sandbox" {
+# The endpoints' private DNS names apply to the whole sandbox VPC, so the
+# proxies in the public subnets reach ECR and CloudWatch Logs through them
+# too (image pull, log streams).
+resource "aws_vpc_security_group_ingress_rule" "sandbox_endpoints_from" {
+  for_each = {
+    sandboxes     = aws_security_group.sandbox.id
+    egress-proxy  = aws_security_group.egress_proxy.id
+    preview-proxy = aws_security_group.preview_proxy.id
+  }
+
   security_group_id            = aws_security_group.sandbox_endpoints.id
-  description                  = "from sandboxes"
+  description                  = "from ${each.key}"
   ip_protocol                  = "tcp"
   from_port                    = 443
   to_port                      = 443
-  referenced_security_group_id = aws_security_group.sandbox.id
+  referenced_security_group_id = each.value
 }
 
 resource "aws_vpc_security_group_ingress_rule" "egress_lb_from_sandbox" {
