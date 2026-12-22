@@ -27,7 +27,7 @@ The Route 53 Resolver DNS Firewall is not named in AWS's Free plan service list.
 | Sandbox VPC | **Bootstrap**, one per environment: dev `10.110.0.0/16`, staging `10.120.0.0/16`. No peering and no route to the platform VPC |
 | Subnets | `public`, two zones, routed to an internet gateway: the two proxies and the preview load balancer. `sandbox`, two zones, **no route out**: S3 gateway endpoint only |
 | Endpoints | `ecr.api`, `ecr.dkr` and `logs`, interface endpoints in one sandbox subnet. They are created and destroyed with the runtime, as in the platform VPC |
-| DNS | A DNS Firewall rule group on the sandbox VPC answers only for the egress allow-list and `amazonaws.com`. Every other name gets NXDOMAIN, so a sandbox cannot leak data through DNS lookups |
+| DNS | A DNS Firewall rule group on the sandbox VPC answers only for the egress allow-list and `amazonaws.com`. Every other name gets NXDOMAIN, so a sandbox cannot leak data through DNS lookups. The alias (CNAME) chain of an allowed name is trusted (`TRUST_REDIRECTION_DOMAIN`), because registries sit behind CDN aliases |
 | Security groups | The sandbox group is attached only at run time (each `RunTask`), so Checkov's CKV2_AWS_5 ("attached to a resource") is skipped for it with this reason. Sandbox tasks may send only to the egress proxy's load balancer (port 3128), to the endpoints (443) and to S3 (443). They accept traffic only from the preview proxy on the preview port |
 
 ### 2. The egress proxy (`apps/egress-proxy`)

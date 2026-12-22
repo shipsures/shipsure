@@ -243,11 +243,15 @@ resource "aws_route53_resolver_firewall_rule_group" "sandbox" {
 }
 
 resource "aws_route53_resolver_firewall_rule" "allow" {
-  name                    = "allow-list"
-  action                  = "ALLOW"
-  firewall_domain_list_id = aws_route53_resolver_firewall_domain_list.allow.id
-  firewall_rule_group_id  = aws_route53_resolver_firewall_rule_group.sandbox.id
-  priority                = 100
+  name   = "allow-list"
+  action = "ALLOW"
+  # Registries sit behind CDN aliases (index.crates.io is a CNAME to
+  # CloudFront). An allowed name's alias chain is trusted; names asked for
+  # directly must still be on the list.
+  firewall_domain_redirection_action = "TRUST_REDIRECTION_DOMAIN"
+  firewall_domain_list_id            = aws_route53_resolver_firewall_domain_list.allow.id
+  firewall_rule_group_id             = aws_route53_resolver_firewall_rule_group.sandbox.id
+  priority                           = 100
 }
 
 resource "aws_route53_resolver_firewall_rule" "block" {
