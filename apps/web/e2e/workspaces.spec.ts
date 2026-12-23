@@ -257,15 +257,51 @@ async function previewTitle(page: Page): Promise<string> {
   return frame ? await frame.title().catch(() => "") : "";
 }
 
-/** Reload the preview until its title is `title`. */
+/** The text of the page in the builder's preview frame ("" until loaded). */
+async function previewText(page: Page): Promise<string> {
+  const handle = await page.locator('iframe[title="Förhandsvisning av appen"]').elementHandle();
+  const frame = await handle?.contentFrame();
+  return frame
+    ? await frame
+        .locator("body")
+        .innerText()
+        .catch(() => "")
+    : "";
+}
+
+/**
+ * Reload the preview until its title is `title`. On failure the message
+ * says what the frame showed and how the preview answered (status and path
+ * only: an entry link's query carries a token).
+ */
 async function expectPreviewTitle(page: Page, title: string) {
-  await expect(async () => {
-    if ((await previewTitle(page)) !== title) {
-      await page.getByRole("button", { name: "Ladda om förhandsvisningen" }).click();
-      await page.waitForTimeout(3_000);
+  const answers: string[] = [];
+  const record = (response: {
+    url(): string;
+    status(): number;
+    request(): { isNavigationRequest(): boolean };
+  }) => {
+    if (response.request().isNavigationRequest()) {
+      answers.push(`${response.status()} ${new URL(response.url()).pathname}`);
     }
-    expect(await previewTitle(page)).toBe(title);
-  }).toPass({ timeout: 5 * 60_000, intervals: [5_000] });
+  };
+  page.on("response", record);
+  try {
+    await expect(async () => {
+      if ((await previewTitle(page)) !== title) {
+        await page.getByRole("button", { name: "Ladda om förhandsvisningen" }).click();
+        await page.waitForTimeout(3_000);
+      }
+      const seen = await previewTitle(page);
+      const detail =
+        seen === title
+          ? ""
+          : `frame text: ${JSON.stringify(await previewText(page))}; answers: ${answers.slice(-8).join(", ")}`;
+      expect(seen, detail).toBe(title);
+    }).toPass({ timeout: 5 * 60_000, intervals: [5_000] });
+  } finally {
+    page.off("response", record);
+  }
 }
 
 test("a tester builds in Swedish: preview, chat, a refused key and undo", async ({ page }) => {
