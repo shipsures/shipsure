@@ -13,7 +13,7 @@ locals {
   partition = data.aws_partition.current.partition
   region    = data.aws_region.current.region
   prefix    = "shipsure-${var.environment}"
-  services  = ["api", "worker", "web", "collector", "egress-proxy", "preview-proxy", "sandbox"]
+  services  = ["api", "worker", "web", "collector", "egress-proxy", "preview-proxy", "model-proxy", "sandbox"]
 }
 
 # --- KMS --------------------------------------------------------------------

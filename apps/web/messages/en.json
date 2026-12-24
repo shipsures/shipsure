@@ -91,7 +91,7 @@
   "chatYou": "You",
   "chatAgent": "The assistant",
   "chatSystem": "Shipsure",
-  "chatAgentSoon": "Changes through the chat come in the next step. What you write is kept until then.",
+  "chatAgentHelp": "The assistant changes your app from what you write and answers here. It usually takes a few minutes. Every change is saved in the list of changes and can be undone.",
   "chatSecret": "The message looks like it holds a key or password and was not saved. Replace the key with the service it comes from. Keys will go into a secure field later, never into the chat.",
   "chatTooLong": "The message is too long. At most 4,000 characters.",
   "chatEnded": "The builder has stopped, so the message was not sent.",

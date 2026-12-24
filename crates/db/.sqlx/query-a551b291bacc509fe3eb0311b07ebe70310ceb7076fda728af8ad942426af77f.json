@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE builder_sessions\n         SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3,\n             last_seen_at = now(), updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a551b291bacc509fe3eb0311b07ebe70310ceb7076fda728af8ad942426af77f"
+}

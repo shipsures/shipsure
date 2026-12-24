@@ -58,8 +58,8 @@ The builder page frames the preview from the preview's own origin (0043 §4).
 2. **The frame shows "Öppna förhandsvisningen från byggaren igen".** The partitioned preview cookie is missing: the entry link expired, or the browser blocks partitioned cookies. Reload the builder page; it fetches a new link.
 3. **An undo is listed but the preview shows the old state.**
    - The worker logs `checkpoint undone`.
-   - The sandbox fetches the branch every 5 seconds and logs `checkpoint applied` in `/shipsure/<env>/sandbox`.
-   - If it logged `fetching the branch failed`, its token (under an hour) has expired. Stop the preview and start a new one; the branch keeps every checkpoint.
+   - The agent runner in the sandbox brings the branch up to date every 10 seconds while idle, and before each request, and logs `branch brought up to date` in `/shipsure/<env>/sandbox`. It fetches GitHub tokens through the model proxy (decision 0045 §3), so they no longer expire with the sandbox.
+   - `model proxy unavailable` in the sandbox log: see [`model-proxy.md`](model-proxy.md).
 4. **An undo is not listed at all.** Look for `checkpoint.undo` messages in the dead-letter queue (see [`alarms.md`](alarms.md)) and the worker's `GitHub` errors. A branch update GitHub refuses (422) means the branch moved in the meantime; the message is retried.
 5. **Chat refuses a message as "a key or password".** This is the key check (TM-006); the worker log shows only the kind, for example `kind=high-entropy`. A false alarm on ordinary text is a bug in `crates/domain/src/secrets.rs`: add the text to its tests.
 

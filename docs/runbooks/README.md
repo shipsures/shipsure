@@ -9,3 +9,4 @@ One runbook per alarm and per manual procedure. Every alarm links to its runbook
 | [`restore-drill.md`](restore-drill.md) | Restore a database backup to a point in time and check the copy (M0.8; at least once per phase) |
 | [`sandboxes.md`](sandboxes.md) | A builder preview does not start, a sandbox cannot reach a registry, or every sandbox must stop (decision 0041) |
 | [`alarms.md`](alarms.md) | A platform alarm fired (decision 0031); one section per alarm |
+| [`model-proxy.md`](model-proxy.md) | The agent does not answer, AI work is paused, model spend or prices need a change (decisions 0044, 0045) |

@@ -4,12 +4,20 @@
 //! `running`, a vanished one `failed`, and a sandbox idle for 15 minutes or
 //! up for 4 hours is stopped (TM-052). Every step is safe to repeat.
 
-use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
+use std::{
+    future::Future,
+    pin::Pin,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use serde::Deserialize;
 use shipsure_db::{PgPool, builder};
-use shipsure_domain::ids::{BuilderSessionId, WorkspaceId};
-use shipsure_github::{GitHub, TokenScope};
+use shipsure_domain::{
+    ids::{BuilderSessionId, WorkspaceId},
+    model::ModelKeys,
+};
+use shipsure_github::GitHub;
 use shipsure_providers::sandbox::{SandboxError, SandboxSpec, SandboxState, Sandboxes};
 
 use crate::WorkerError;
@@ -73,6 +81,7 @@ struct Job {
 pub struct Sessions {
     sandboxes: Arc<dyn SandboxRuntime>,
     github: Option<Arc<GitHub>>,
+    model_keys: Arc<ModelKeys>,
 }
 
 impl std::fmt::Debug for Sessions {
@@ -89,10 +98,19 @@ fn failed(error: impl std::fmt::Display) -> WorkerError {
 
 impl Sessions {
     /// `github` is `None` until the owner has stored the App's key; start
-    /// jobs then fail and wait for a retry.
+    /// jobs then fail and wait for a retry. `model_keys` signs each
+    /// sandbox's model-proxy credential (decision 0045 §3).
     #[must_use]
-    pub fn new(sandboxes: Arc<dyn SandboxRuntime>, github: Option<Arc<GitHub>>) -> Self {
-        Self { sandboxes, github }
+    pub fn new(
+        sandboxes: Arc<dyn SandboxRuntime>,
+        github: Option<Arc<GitHub>>,
+        model_keys: Arc<ModelKeys>,
+    ) -> Self {
+        Self {
+            sandboxes,
+            github,
+            model_keys,
+        }
     }
 
     fn ids(job: &Job) -> Result<(WorkspaceId, BuilderSessionId), WorkerError> {
@@ -102,8 +120,9 @@ impl Sessions {
         ))
     }
 
-    /// Handle `session.start`: create the work branch, mint a token for the
-    /// repository's contents only, start the sandbox and record it.
+    /// Handle `session.start`: create the work branch, sign the session's
+    /// model-proxy credential, start the sandbox and record it. The sandbox
+    /// fetches GitHub tokens through the model proxy (decision 0045 §3).
     ///
     /// # Errors
     /// [`WorkerError`] to retry later (GitHub or the sandbox runtime failed).
@@ -142,15 +161,18 @@ impl Sessions {
             .create_branch(name, &start.working_branch)
             .await
             .map_err(failed)?;
-        let token = github
-            .token(&TokenScope::sandbox(name))
-            .await
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let model_token = self
+            .model_keys
+            .issue(session.as_str(), workspace.as_str(), now)
             .map_err(failed)?;
         let spec = SandboxSpec {
             session_id: session.to_string(),
             repository: start.repository.clone(),
             branch: start.working_branch.clone(),
-            git_token: token.expose().to_owned(),
+            model_token,
             web_kind: start.web_kind.clone(),
         };
         let reference = self.sandboxes.create(&spec).await.map_err(failed)?;

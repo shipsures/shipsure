@@ -55,7 +55,7 @@ run = [
 
 [tasks.test]
 description = "Run all tests"
-run = ["cargo test --workspace --all-targets", "pnpm --filter @shipsure/web test"]
+run = ["cargo test --workspace --all-targets", "pnpm --filter @shipsure/web test", "pnpm --filter @shipsure/agent-runner test"]
 
 [tasks.fmt]
 description = "Format Rust and JSON/YAML/TS files"
@@ -78,6 +78,8 @@ run = [
   "pnpm exec prettier --check .",
   "pnpm --filter @shipsure/web lint",
   "pnpm --filter @shipsure/web typecheck",
+  "pnpm --filter @shipsure/agent-runner lint",
+  "pnpm --filter @shipsure/agent-runner typecheck",
   "python3 -I scripts/check-cloud-sdk.py",
   "./scripts/check-docs.sh",
   "cargo deny check",

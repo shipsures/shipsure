@@ -3,14 +3,19 @@
 //! tree from before the checkpoint, and moves the branch forward only, so
 //! every earlier checkpoint stays reachable (TM-051). The sandbox picks up
 //! the new commit by itself (`apps/sandbox/start.sh`).
+//!
+//! The agent's own checkpoints (M1.8, decision 0045) arrive as
+//! `checkpoint.record` from the model proxy: the worker records one only if
+//! its commit is the head of the session's branch on GitHub, so the runner
+//! cannot name a commit that is not there.
 
 use serde::Deserialize;
 use shipsure_db::{
-    PgPool,
+    PgPool, builder,
     chat::{self, NewCheckpoint},
 };
 use shipsure_domain::ids::{BuilderSessionId, CheckpointId, WorkspaceId};
-use shipsure_github::GitHub;
+use shipsure_github::{GitHub, valid_sha};
 
 use crate::WorkerError;
 
@@ -39,6 +44,64 @@ fn repository_name<'a>(github: &GitHub, repository: &'a str) -> Result<&'a str, 
     repository
         .strip_prefix(&format!("{}/", github.org()))
         .ok_or_else(|| failed("the repository is not in the apps organisation"))
+}
+
+/// The `checkpoint.record` message (from `shipsure_db::model`).
+#[derive(Debug, Deserialize)]
+struct RecordJob {
+    workspace_id: String,
+    session_id: String,
+    commit: String,
+    summary: String,
+    technical_summary: String,
+}
+
+/// Handle `checkpoint.record`: record the agent's checkpoint if its commit
+/// is the head of the session's working branch. A commit that is not the
+/// head (never pushed, or already followed by another) is not recorded.
+/// Safe to repeat.
+///
+/// # Errors
+/// [`WorkerError`] to retry later (GitHub or the database failed).
+pub async fn record(
+    pool: &PgPool,
+    github: &GitHub,
+    payload: &serde_json::Value,
+) -> Result<(), WorkerError> {
+    let job: RecordJob =
+        serde_json::from_value(payload.clone()).map_err(|_| failed("malformed checkpoint job"))?;
+    let workspace = WorkspaceId::parse(&job.workspace_id).map_err(failed)?;
+    let session = BuilderSessionId::parse(&job.session_id).map_err(failed)?;
+    if !valid_sha(&job.commit) {
+        return Err(failed("malformed commit"));
+    }
+    let Some(start) = builder::session_for_start(pool, &workspace, &session).await? else {
+        tracing::warn!(session_id = %session, "session of a checkpoint not found");
+        return Ok(());
+    };
+    let name = repository_name(github, &start.repository)?;
+    let head = github
+        .branch_head(name, &start.working_branch)
+        .await
+        .map_err(failed)?;
+    if head.commit != job.commit {
+        tracing::warn!(session_id = %session, "reported checkpoint is not the branch head; not recorded");
+        return Ok(());
+    }
+    let id = chat::record_checkpoint(
+        pool,
+        &workspace,
+        &session,
+        NewCheckpoint {
+            commit_sha: &job.commit,
+            summary: &job.summary,
+            undoes: None,
+            technical_summary: Some(&job.technical_summary),
+        },
+    )
+    .await?;
+    tracing::info!(session_id = %session, checkpoint_id = %id, "agent checkpoint recorded");
+    Ok(())
 }
 
 /// Handle `checkpoint.undo`: add the restoring commit and record it as a
@@ -82,6 +145,7 @@ pub async fn undo(
             commit_sha: &commit,
             summary: &target.summary,
             undoes: Some(&checkpoint),
+            technical_summary: None,
         },
     )
     .await?;
@@ -123,6 +187,7 @@ pub async fn seed(
             commit_sha: &commit,
             summary: SEED_SUMMARY,
             undoes: None,
+            technical_summary: None,
         },
     )
     .await?;

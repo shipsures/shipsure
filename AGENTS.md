@@ -25,6 +25,7 @@ Keep this table current; it is the quick reference for every session. Each row c
 | GitHub organisation | `shipsures`; platform repository `shipsures/shipsure`. App repositories in `shipsures-apps` (free plan, public for now) via the App `shipsure-platform` | [0011](docs/decisions/0011-owner-answers-phase-0.md), [0040](docs/decisions/0040-app-repositories-on-github.md) |
 | Builder sandboxes | One Fargate task per session, no task role, in a sandbox VPC with no route out; egress only through the allow-list proxy; previews on their own CloudFront address with signed tokens, framed only by the builder; one active sandbox per tester, stopped after 15 idle minutes | [0034](docs/decisions/0034-sandboxes-on-fargate.md), [0041](docs/decisions/0041-sandbox-egress-and-preview.md), [0043](docs/decisions/0043-builder-chat-checkpoints-and-undo.md) |
 | Builder | Chat refuses key-like text before storing it; checkpoints are commits on `work/<session>`; undo adds a commit and never rewrites history; live updates by server-sent events | [0043](docs/decisions/0043-builder-chat-checkpoints-and-undo.md) |
+| Agent and models | The runner uses the AI SDK and calls only the alias `agent`; the model proxy (own service, own CloudFront address) calls Bedrock with its own role on Qwen3 Coder 480B, Devstral 2 or DeepSeek V3.2 in `eu-north-1`; per-session credential; budgets USD 1 per session, USD 2 per workspace a month, USD 5 hard cap a month for the platform (proposed until the M1.8 merge) | [0044](docs/decisions/0044-agent-framework-ai-sdk.md), [0045](docs/decisions/0045-model-proxy.md) |
 | Market | Sweden first; UI, emails and agent conversation in Swedish, English second; GDPR | [0012](docs/decisions/0012-swedish-market-first.md) |
 | AWS region | `eu-north-1` (Stockholm); AgentCore Runtime available there (spike S2, 2026-12-20) | [0014](docs/decisions/0014-region-eu-north-1.md) |
 | AWS account | **One account on the Free plan, no organisation of our own** (demo build, created 2026-12-19 by "Sign up for AWS (new)"; the old organisation was closed 2026-12-19). Owner signs up by `docs/runbooks/aws-bootstrap.md`. Back to an organisation before Phase 2 | [0029](docs/decisions/0029-demo-build-one-free-account.md) |
@@ -87,7 +88,7 @@ Defaults (change only via an owner-approved decision note; full table in `docs/d
 
 ```text
 apps/       api/ (Actix control-plane API) · worker/ (Rust jobs: builds, gate, deploys) · web/ (Next.js) · agent-runner/ (TS, sandbox only)
-            egress-proxy/ (sandbox allow-list proxy) · preview-proxy/ (Actix, previews) · sandbox/ (sandbox image scripts)
+            egress-proxy/ (sandbox allow-list proxy) · preview-proxy/ (Actix, previews) · model-proxy/ (Actix, model calls, decision 0045) · sandbox/ (sandbox image scripts)
 crates/     domain/ (types + state machines, NO I/O) · db/ (SQLx + migrations) · manifest/ · gate/ · providers/{aws} · audit/ · telemetry/
 packages/   api-client/ (generated) · ui/ · sdk-rust/
 templates/  backend-rust-actix/ · frontend-react-static/ · frontend-nextjs/ · stack-rubric.yaml

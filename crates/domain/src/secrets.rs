@@ -1,4 +1,4 @@
-//! Key-like text in chat (TM-006, decision 0043). A customer message that
+//! Key-like text in chat and model calls (TM-006, decisions 0043, 0045). A customer message that
 //! holds something that looks like a key or password is refused before it
 //! is stored, logged or sent to a model. The customer is told to use the
 //! secure field instead (Phase 2) and to rotate the key.
@@ -69,6 +69,68 @@ pub fn find_secret(text: &str) -> Option<SecretKind> {
     text.split(is_delimiter)
         .filter(|t| !t.is_empty())
         .find_map(classify)
+}
+
+/// What replaces key-like text in [`redact`].
+pub const REDACTED: &str = "[nyckel borttagen]";
+
+/// `text` with every key-like token and private key block replaced by
+/// [`REDACTED`], and the kinds found, in order (decision 0045: before every
+/// model call and before storing what a model wrote). Everything else,
+/// delimiters included, is kept as it was.
+#[must_use]
+pub fn redact(text: &str) -> (String, Vec<SecretKind>) {
+    let mut kinds = Vec::new();
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    // Private key blocks first: they span lines and delimiters.
+    while let Some(start) = rest.find("-----BEGIN") {
+        let block = &rest[start..];
+        let header_end = block[10..].find("-----").map(|i| i + 15);
+        let is_private = header_end.is_some_and(|e| block[..e].contains("PRIVATE KEY"));
+        if !is_private {
+            out.push_str(&redact_tokens(&rest[..start + 10], &mut kinds));
+            rest = &rest[start + 10..];
+            continue;
+        }
+        out.push_str(&redact_tokens(&rest[..start], &mut kinds));
+        out.push_str(REDACTED);
+        kinds.push(SecretKind::PrivateKey);
+        // To the end of the matching footer, or of the text.
+        let end = block
+            .find("-----END")
+            .and_then(|e| block[e + 8..].find("-----").map(|f| e + 8 + f + 5))
+            .unwrap_or(block.len());
+        rest = &block[end..];
+    }
+    out.push_str(&redact_tokens(rest, &mut kinds));
+    (out, kinds)
+}
+
+fn redact_tokens(text: &str, kinds: &mut Vec<SecretKind>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut token_start: Option<usize> = None;
+    let mut flush = |out: &mut String, token: &str| match classify(token) {
+        Some(kind) => {
+            kinds.push(kind);
+            out.push_str(REDACTED);
+        }
+        None => out.push_str(token),
+    };
+    for (i, c) in text.char_indices() {
+        if is_delimiter(c) {
+            if let Some(s) = token_start.take() {
+                flush(&mut out, &text[s..i]);
+            }
+            out.push(c);
+        } else if token_start.is_none() {
+            token_start = Some(i);
+        }
+    }
+    if let Some(s) = token_start {
+        flush(&mut out, &text[s..]);
+    }
+    out
 }
 
 /// Characters that end a token: whitespace, quotes, brackets and the
@@ -306,6 +368,37 @@ mod tests {
         assert_eq!(SecretKind::Jwt.as_str(), "jwt");
     }
 
+    #[test]
+    fn redaction_replaces_keys_and_keeps_the_rest() {
+        let key = join(&["ghp_", "abcdefghijklmnopqrstuvwxyz0123456789"]);
+        let text = format!("token=\"{key}\"\nKan du fixa (det)?");
+        let (clean, kinds) = redact(&text);
+        assert_eq!(clean, format!("token=\"{REDACTED}\"\nKan du fixa (det)?"));
+        assert_eq!(kinds, vec![SecretKind::GitHubToken]);
+        let plain = "Gör rubriken blå, commit 9e92e6d1f2b3a4c5d6e7f8091a2b3c4d5e6f7a8b.";
+        assert_eq!(redact(plain), (plain.to_owned(), vec![]));
+    }
+
+    #[test]
+    fn redaction_removes_whole_private_key_blocks() {
+        let pem = join(&[
+            "a\n-----BEGIN ",
+            "PRIVATE KEY",
+            "-----\nMIIEv QIB ADAN\nBgkq hkiG\n-----END ",
+            "PRIVATE KEY",
+            "-----\nb",
+        ]);
+        let (clean, kinds) = redact(&pem);
+        assert_eq!(clean, format!("a\n{REDACTED}\nb"));
+        assert_eq!(kinds, vec![SecretKind::PrivateKey]);
+        // A certificate is not a private key and stays.
+        let cert = "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----";
+        assert_eq!(redact(cert).0, cert);
+        // An unterminated block is removed to the end.
+        let open = join(&["x -----BEGIN ", "EC PRIVATE KEY", "-----\nMHc"]);
+        assert_eq!(redact(&open).0, format!("x {REDACTED}"));
+    }
+
     fn surrounding() -> impl Strategy<Value = String> {
         "[a-zåäöA-ZÅÄÖ ,.!?]{0,200}"
     }
@@ -344,6 +437,24 @@ mod tests {
         ) {
             let text = format!("password: {token}");
             prop_assert!(find_secret(&text).is_some());
+        }
+
+        #[test]
+        fn redacted_text_holds_no_secret(
+            before in surrounding(),
+            body in "[A-Za-z0-9]{36}",
+            after in surrounding(),
+        ) {
+            let token = join(&["gh", "p_", &body]);
+            let (clean, kinds) = redact(&format!("{before} {token} {after}"));
+            prop_assert_eq!(find_secret(&clean), None);
+            prop_assert!(!clean.contains(&token));
+            prop_assert_eq!(kinds.first().copied(), Some(SecretKind::GitHubToken));
+        }
+
+        #[test]
+        fn redaction_keeps_plain_text(text in "[a-zåäöA-ZÅÄÖ ,.!?\n]{0,600}") {
+            prop_assert_eq!(redact(&text), (text.clone(), vec![]));
         }
 
         #[test]

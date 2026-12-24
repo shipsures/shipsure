@@ -5,6 +5,7 @@ members = [
   "apps/worker",
   "apps/egress-proxy",
   "apps/preview-proxy",
+  "apps/model-proxy",
   "crates/domain",
   "crates/db",
   "crates/manifest",
@@ -54,6 +55,14 @@ aws-sdk-sqs = "=1.126.0"
 aws-sdk-cognitoidentityprovider = "=1.156.0"
 aws-sdk-secretsmanager = "=1.133.0"
 aws-sdk-ecs = "=1.166.0"
+# Bedrock calls are signed requests with the body passed through unchanged
+# (decision 0045); checked on crates.io 2026-12-24.
+aws-sigv4 = { version = "=1.7.2", default-features = false, features = ["sign-http"] }
+aws-credential-types = "=1.4.0"
+aws-smithy-runtime-api = { version = "=1.23.1", default-features = false, features = ["client"] }
+aws-smithy-eventstream = "=0.61.7"
+aws-smithy-types = "=1.10.1"
+bytes = "=1.12.2"
 aws-lc-rs = "=1.20.0"
 base64 = "=0.23.1"
 futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }

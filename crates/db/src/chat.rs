@@ -434,6 +434,8 @@ pub struct NewCheckpoint<'a> {
     pub summary: &'a str,
     /// For an undo, the checkpoint it undid.
     pub undoes: Option<&'a CheckpointId>,
+    /// For a reviewer, when the agent made the change (decision 0045).
+    pub technical_summary: Option<&'a str>,
 }
 
 /// Record a checkpoint of `session` and audit it (the worker). Recording
@@ -455,8 +457,8 @@ pub async fn record_checkpoint(
         "change"
     };
     let inserted = sqlx::query_scalar!(
-        "INSERT INTO checkpoints (id, workspace_id, session_id, commit_sha, kind, summary, undoes)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "INSERT INTO checkpoints (id, workspace_id, session_id, commit_sha, kind, summary, undoes, technical_summary)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (session_id, commit_sha) DO NOTHING
          RETURNING id",
         id.as_str(),
@@ -465,7 +467,8 @@ pub async fn record_checkpoint(
         checkpoint.commit_sha,
         kind,
         checkpoint.summary,
-        checkpoint.undoes.map(CheckpointId::as_str)
+        checkpoint.undoes.map(CheckpointId::as_str),
+        checkpoint.technical_summary
     )
     .fetch_optional(&mut *tx)
     .await

@@ -20,7 +20,8 @@ shipsure-providers = { workspace = true }
 shipsure-providers-aws = { workspace = true }
 shipsure-telemetry = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["net"] }
+tokio = { workspace = true, features = ["net", "io-util"] }
+futures-util = { workspace = true }
 tracing = { workspace = true }
 tracing-actix-web = { workspace = true }
 

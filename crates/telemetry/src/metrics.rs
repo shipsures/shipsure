@@ -3,7 +3,7 @@
 //! route templates and status classes, never ids, raw paths or user data.
 
 use opentelemetry::KeyValue;
-use opentelemetry::metrics::{Counter, Histogram, Meter};
+use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter};
 use std::time::Duration;
 
 /// The meter all Shipsure instruments come from.
@@ -93,6 +93,91 @@ impl WorkerMetrics {
         if n > 0 {
             self.relayed.add(n, &[]);
         }
+    }
+}
+
+/// Model-proxy instruments (decision 0045 §7). Attributes are outcomes,
+/// reasons and key kinds, never ids or content.
+#[derive(Clone)]
+pub struct ModelProxyMetrics {
+    calls: Counter<u64>,
+    tokens: Counter<u64>,
+    cost: Counter<u64>,
+    refusals: Counter<u64>,
+    redactions: Counter<u64>,
+    platform_spend: Gauge<u64>,
+    latency: Histogram<f64>,
+}
+
+impl ModelProxyMetrics {
+    /// Instruments from `meter`.
+    #[must_use]
+    pub fn new(meter: &Meter) -> Self {
+        Self {
+            calls: meter
+                .u64_counter("shipsure.model.calls")
+                .with_description("Model calls by outcome")
+                .build(),
+            tokens: meter
+                .u64_counter("shipsure.model.tokens")
+                .with_description("Model tokens by direction")
+                .build(),
+            cost: meter
+                .u64_counter("shipsure.model.cost")
+                .with_unit("usd_micro")
+                .with_description("Model cost, micro-dollars")
+                .build(),
+            refusals: meter
+                .u64_counter("shipsure.model.refusals")
+                .with_description("Requests refused by reason")
+                .build(),
+            redactions: meter
+                .u64_counter("shipsure.model.redactions")
+                .with_description("Key-like text removed before a model call, by kind")
+                .build(),
+            platform_spend: meter
+                .u64_gauge("shipsure.model.platform_spend")
+                .with_unit("usd_micro")
+                .with_description("Platform model spend this calendar month, micro-dollars")
+                .build(),
+            latency: meter
+                .f64_histogram("shipsure.model.duration")
+                .with_unit("s")
+                .with_description("Duration of model calls")
+                .build(),
+        }
+    }
+
+    /// One call ended with `outcome` (`ok`, `model_error`, `unavailable`,
+    /// `stream_error`) after `elapsed`.
+    pub fn call(&self, outcome: &'static str, elapsed: Duration) {
+        let attrs = [KeyValue::new("outcome", outcome)];
+        self.calls.add(1, &attrs);
+        self.latency.record(elapsed.as_secs_f64(), &attrs);
+    }
+
+    /// Tokens used and what they cost.
+    pub fn usage(&self, input: u64, output: u64, cost_micro: u64) {
+        self.tokens
+            .add(input, &[KeyValue::new("direction", "input")]);
+        self.tokens
+            .add(output, &[KeyValue::new("direction", "output")]);
+        self.cost.add(cost_micro, &[]);
+    }
+
+    /// A refusal with `reason` (for example `credential`, `budget_platform`).
+    pub fn refused(&self, reason: &'static str) {
+        self.refusals.add(1, &[KeyValue::new("reason", reason)]);
+    }
+
+    /// A key of `kind` was redacted.
+    pub fn redacted(&self, kind: &'static str) {
+        self.redactions.add(1, &[KeyValue::new("kind", kind)]);
+    }
+
+    /// The platform's spend this month, as last read.
+    pub fn platform_spend(&self, micro: u64) {
+        self.platform_spend.record(micro, &[]);
     }
 }
 

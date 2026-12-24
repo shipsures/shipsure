@@ -271,10 +271,11 @@ async fn forwards_only_to_the_sessions_own_sandbox_inside_the_subnets() {
         StatusCode::NOT_FOUND
     );
 
-    // WebSocket upgrades wait for M1.8.
+    // Upgrades other than WebSockets are refused (WebSockets are relayed:
+    // live_reload_websockets_reach_only_the_sessions_sandbox).
     let req = test::TestRequest::get()
         .uri("/")
-        .insert_header(("upgrade", "websocket"))
+        .insert_header(("upgrade", "h2c"))
         .insert_header(("cookie", format!("{COOKIE_NAME}={}", cookie_for(SES_A))))
         .to_request();
     assert_eq!(
@@ -394,4 +395,143 @@ async fn the_proxys_own_pages_may_be_framed_by_the_builder_only() {
             "{origin:?}"
         );
     }
+}
+
+/// A stand-in development server's live-reload socket on 127.0.0.1:<port>:
+/// answers the handshake, records the request head, then echoes bytes.
+async fn websocket_dev_server(port: u16) -> Arc<Mutex<Vec<String>>> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let heads = Arc::new(Mutex::new(Vec::new()));
+    let log = heads.clone();
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let log = log.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = socket.read(&mut chunk).await.unwrap();
+                    if n == 0 {
+                        return;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                }
+                log.lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&buf).into_owned());
+                socket
+                    .write_all(b"HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\nx-internal: no\r\n\r\n")
+                    .await
+                    .unwrap();
+                loop {
+                    let n = socket.read(&mut chunk).await.unwrap_or(0);
+                    if n == 0 || socket.write_all(&chunk[..n]).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    heads
+}
+
+#[actix_web::test]
+async fn live_reload_websockets_reach_only_the_sessions_sandbox() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    // The other preview port (3000), so it never races the forwarding test
+    // for 5173; only when it is free (CI runners always have it free).
+    let Ok(probe) = std::net::TcpListener::bind(("127.0.0.1", 3000)) else {
+        return;
+    };
+    drop(probe);
+    let heads = websocket_dev_server(3000).await;
+    let locations = HashMap::from([(
+        SES_A,
+        SandboxAddress {
+            ip: Ipv4Addr::LOCALHOST,
+            port: 3000,
+        },
+    )]);
+    let data = proxy_with(locations, "127.0.0.0/8");
+    let server = HttpServer::new(move || {
+        App::new()
+            .app_data(data.clone())
+            .configure(configure::<Fixed>)
+    })
+    .bind(("127.0.0.1", 0))
+    .unwrap()
+    .workers(1);
+    let port = server.addrs()[0].port();
+    let running = server.run();
+    let handle = running.handle();
+    actix_web::rt::spawn(running);
+
+    let handshake = |cookie: Option<String>| {
+        // RFC 6455's sample nonce, built from parts for secret scanners.
+        let nonce = ["dGhlIHNhbXBs", "ZSBub25jZQ=="].concat();
+        let mut req = format!(
+            "GET /@vite/client?token=t HTTP/1.1\r\nhost: preview.example.test\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-key: {nonce}\r\nsec-websocket-version: 13\r\norigin: https://preview.example.test\r\n",
+        );
+        if let Some(c) = cookie {
+            req.push_str(&format!("cookie: {c}\r\n"));
+        }
+        req.push_str("\r\n");
+        req
+    };
+    let read_head = |mut s: tokio::net::TcpStream| async move {
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 1024];
+        while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = s.read(&mut chunk).await.unwrap();
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&chunk[..n]);
+        }
+        (String::from_utf8_lossy(&buf).into_owned(), s)
+    };
+
+    // Without the preview cookie: refused, and the sandbox never hears of it.
+    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    s.write_all(handshake(None).as_bytes()).await.unwrap();
+    let (head, _) = read_head(s).await;
+    assert!(head.starts_with("HTTP/1.1 401"), "{head}");
+    assert!(heads.lock().unwrap().is_empty());
+
+    // With it: switched, relayed both ways, and the sandbox never sees the
+    // preview cookie or a header the browser sent that is not on the list.
+    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let cookie = format!("{COOKIE_NAME}={}; app=keep", cookie_for(SES_A));
+    s.write_all(handshake(Some(cookie)).as_bytes())
+        .await
+        .unwrap();
+    let (head, mut s) = read_head(s).await;
+    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+    let lower = head.to_ascii_lowercase();
+    assert!(lower.contains("sec-websocket-accept: s3pplmbitxaq9kygzzhzrbk+xoo="));
+    assert!(!lower.contains("x-internal"));
+    s.write_all(b"\x81\x04ping").await.unwrap();
+    let mut echoed = [0u8; 6];
+    s.read_exact(&mut echoed).await.unwrap();
+    assert_eq!(&echoed, b"\x81\x04ping");
+    let upstream = heads
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|h| h.to_ascii_lowercase())
+        .find(|h| h.contains("/@vite/client"))
+        .unwrap();
+    assert!(upstream.starts_with("get /@vite/client?token=t http/1.1\r\n"));
+    assert!(upstream.contains("host: preview.example.test\r\n"));
+    assert!(upstream.contains("cookie: app=keep\r\n"));
+    assert!(!upstream.contains(&COOKIE_NAME.to_ascii_lowercase()));
+    // Not graceful: the relayed socket would hold a graceful stop open.
+    handle.stop(false).await;
 }

@@ -96,6 +96,7 @@ jobs:
       collector: ${{ steps.push.outputs.collector }}
       egress-proxy: ${{ steps.push.outputs.egress-proxy }}
       preview-proxy: ${{ steps.push.outputs.preview-proxy }}
+      model-proxy: ${{ steps.push.outputs.model-proxy }}
       sandbox: ${{ steps.push.outputs.sandbox }}
     steps:
       - name: Refuse anything but main
@@ -113,7 +114,7 @@ jobs:
           env: false
       - name: Build images
         run: |
-          for service in api worker web collector egress-proxy preview-proxy sandbox; do
+          for service in api worker web collector egress-proxy preview-proxy model-proxy sandbox; do
             docker build --build-arg SHIPSURE_COMMIT="$GITHUB_SHA" --target "$service" -t "shipsure-${service}:build" .
           done
       - name: Fetch vulnerability database
@@ -128,7 +129,7 @@ jobs:
       - name: SBOM and scan
         run: |
           mkdir -p sbom
-          for service in api worker web collector egress-proxy preview-proxy sandbox; do
+          for service in api worker web collector egress-proxy preview-proxy model-proxy sandbox; do
             syft scan "docker:shipsure-${service}:build" -q -o "spdx-json=sbom/${service}.spdx.json"
             grype "sbom:sbom/${service}.spdx.json" --fail-on high -o table
           done
@@ -150,7 +151,7 @@ jobs:
           aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY" > /dev/null
           # Tags are immutable in ECR; the run id keeps a re-run from colliding.
           tag="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          for service in api worker web collector egress-proxy preview-proxy sandbox; do
+          for service in api worker web collector egress-proxy preview-proxy model-proxy sandbox; do
             repo="${REGISTRY}/shipsure-${service}"
             docker tag "shipsure-${service}:build" "${repo}:${tag}"
             docker push -q "${repo}:${tag}" > /dev/null
@@ -198,6 +199,7 @@ jobs:
           COLLECTOR: ${{ needs.images.outputs.collector }}
           EGRESS_PROXY: ${{ needs.images.outputs.egress-proxy }}
           PREVIEW_PROXY: ${{ needs.images.outputs.preview-proxy }}
+          MODEL_PROXY: ${{ needs.images.outputs.model-proxy }}
           SANDBOX: ${{ needs.images.outputs.sandbox }}
         run: bash ../../../scripts/runtime-settings.sh
       - name: Assume the deploy role
@@ -261,6 +263,10 @@ jobs:
             exit 1
           fi
           echo "services stable: ${services[*]}"
+      - name: Model proxy check (M1.8)
+        env:
+          ENVIRONMENT: ${{ inputs.environment || 'staging' }}
+        run: bash ../../../scripts/runtime-model-check.sh outputs.json "$ENVIRONMENT" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Sandbox network check (M1.6)
         run: bash ../../../scripts/runtime-sandbox-check.sh outputs.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Smoke test

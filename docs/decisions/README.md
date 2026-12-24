@@ -80,6 +80,8 @@ Each option and why it was not chosen.
 | [0041](0041-sandbox-egress-and-preview.md) | Sandboxes, the egress proxy and the preview proxy: sandbox VPC, DNS Firewall, preview tokens, one sandbox per tester, idle stop | Accepted (PR #63) |
 | [0042](0042-config-daily-recording.md) | AWS Config records daily while on the Free plan; the December 2026 budget brake | Proposed |
 | [0043](0043-builder-chat-checkpoints-and-undo.md) | The builder: chat with the key check, checkpoints and undo as new commits, the event stream, the preview in a frame | Proposed |
+| [0044](0044-agent-framework-ai-sdk.md) | The agent framework: the AI SDK, talking only to the model proxy | Proposed |
+| [0045](0045-model-proxy.md) | The model proxy: platform VPC behind its own CloudFront, a per-session credential, redaction, budgets and the USD 5 monthly cap | Proposed |
 
 ## Open owner decisions
 
@@ -93,7 +95,7 @@ This is the live status of every owner decision. Keep it here only. Numbers foll
 | 4 | Infrastructure tool | Resolved | OpenTofu ([0003](0003-infrastructure-code-opentofu.md)) | — |
 | 5 | Platform sign-in | Resolved | Amazon Cognito ([0006](0006-platform-sign-in-cognito.md)) | — |
 | 6 | First customer segment | Resolved | Agencies and freelancers in Sweden ([0011](0011-owner-answers-phase-0.md)) | — |
-| 7 | Agent SDK and model provider | Resolved | Claude Agent SDK behind the model proxy ([0001](0001-platform-stack.md)) | — |
+| 7 | Agent SDK and model provider | Resolved | A model-neutral agent on Bedrock ([0033](0033-phase-1-free-build.md)): the AI SDK behind the model proxy ([0044](0044-agent-framework-ai-sdk.md), [0045](0045-model-proxy.md)); the model is chosen by the evaluation suite in M1.9 | — |
 | 8 | First AWS region | Resolved | `eu-north-1` Stockholm; AgentCore Runtime available there (spike S2, [0014](0014-region-eu-north-1.md)) | — |
 | 9 | Repositories for lower tiers | Recommended | A platform-owned GitHub organisation. Whether customer repositories live in `shipsures` or a separate organisation is decided in the Phase 1 plan | Phase 1 |
 | 10 | Review response targets | Open | Owner decision (details kept privately) | Phase 4 |

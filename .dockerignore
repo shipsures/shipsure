@@ -7,6 +7,8 @@
 !apps/worker/
 !apps/egress-proxy/
 !apps/preview-proxy/
+!apps/model-proxy/
+!apps/agent-runner/
 !apps/sandbox/
 !packages/sdk-rust/
 !crates/

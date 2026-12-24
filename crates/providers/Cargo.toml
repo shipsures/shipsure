@@ -12,6 +12,7 @@ repository.workspace = true
 testing = []
 
 [dependencies]
+futures-util = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

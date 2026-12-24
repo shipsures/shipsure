@@ -29,7 +29,7 @@ const TEXT_KEYS = [
   "chatYou",
   "chatAgent",
   "chatSystem",
-  "chatAgentSoon",
+  "chatAgentHelp",
   "previewTitle",
   "previewFrame",
   "previewReload",

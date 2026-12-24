@@ -44,6 +44,7 @@ variable "images" {
     # Decision 0041.
     egress_proxy  = string
     preview_proxy = string
+    model_proxy   = string
     sandbox       = string
   })
 }

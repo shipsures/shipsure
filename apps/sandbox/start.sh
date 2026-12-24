@@ -3,12 +3,14 @@
 # role, no route out except the egress proxy (HTTPS_PROXY). Modes:
 #   start  (default) clone the session's branch, start PostgreSQL with an
 #          empty database, build and start the backend, then the frontend's
-#          development server, keep them running and pick up new commits on
-#          the branch.
+#          development server, then the coding agent (apps/agent-runner),
+#          and keep them running.
 #   probe  the deploy's network check (probe.sh).
 # Settings come from the worker (RunTask overrides): SESSION_ID, REPOSITORY,
-# BRANCH, GIT_TOKEN (contents of this one repository, under an hour),
-# WEB_KIND; and from the task definition: PREVIEW_ORIGIN, HTTPS_PROXY.
+# BRANCH, MODEL_TOKEN (the session's model-proxy credential, decision 0045),
+# WEB_KIND; and from the task definition: PREVIEW_ORIGIN, HTTPS_PROXY,
+# MODEL_PROXY_URL. GitHub tokens (this one repository's contents, under an
+# hour) come from the model proxy, never from the environment.
 set -eu
 
 case "${1:-start}" in
@@ -17,7 +19,7 @@ case "${1:-start}" in
   *) echo "usage: start | probe" >&2; exit 64 ;;
 esac
 
-: "${SESSION_ID:?}" "${REPOSITORY:?}" "${BRANCH:?}" "${GIT_TOKEN:?}" "${WEB_KIND:?}" "${PREVIEW_ORIGIN:?}"
+: "${SESSION_ID:?}" "${REPOSITORY:?}" "${BRANCH:?}" "${MODEL_TOKEN:?}" "${WEB_KIND:?}" "${PREVIEW_ORIGIN:?}" "${MODEL_PROXY_URL:?}"
 started="$(date +%s)"
 log() { # one JSON line per step, with the seconds since start
   printf '{"level":"%s","message":"%s","session_id":"%s","seconds":%s}\n' \
@@ -39,15 +41,22 @@ pg_ctl --wait --log="$HOME/pg.log" -o "-c listen_addresses=127.0.0.1 -k /tmp" st
 createdb --host=127.0.0.1 --username=sandbox app || fail "database create failed"
 log "database ready"
 
-# 2. Clone the session's branch through the proxy. The token travels in a
-#    header from git's environment configuration: never in a URL, a command
-#    line or a file.
+# 2. Clone the session's branch through the egress proxy. The GitHub token
+#    comes from the model proxy (decision 0045 §3); the credentials travel
+#    in headers read from standard input and from git's environment
+#    configuration: never in a URL, a command line or a file.
+git_token() {
+  printf 'Authorization: Bearer %s\n' "$MODEL_TOKEN" \
+    | curl -fsS --max-time 30 -X POST -H @- "${MODEL_PROXY_URL%/}/v1/session/git-token" \
+    | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).token))'
+}
 work="$HOME/app"
-auth="$(printf 'x-access-token:%s' "$GIT_TOKEN" | base64 | tr -d '\n')"
+token="$(git_token)" || fail "git token refused"
+auth="$(printf 'x-access-token:%s' "$token" | base64 | tr -d '\n')"
 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
   git clone --quiet --depth 50 --branch "$BRANCH" "https://github.com/${REPOSITORY}.git" "$work" \
   || fail "clone failed"
-unset auth
+unset auth token
 log "repository cloned"
 
 # 3. The backend, from the prebuilt dependency cache (offline first).
@@ -56,7 +65,8 @@ cargo build --offline --quiet 2> "$HOME/build.log" || cargo build --quiet 2>> "$
   || { tail -n 40 "$HOME/build.log" >&2; fail "backend build failed"; }
 log "backend built"
 at="@"
-DATABASE_URL="postgres://sandbox@127.0.0.1:5432/app" APP_ORIGIN="$PREVIEW_ORIGIN" PORT=8080 \
+# The app's own processes never see the platform's credential.
+env -u MODEL_TOKEN DATABASE_URL="postgres://sandbox@127.0.0.1:5432/app" APP_ORIGIN="$PREVIEW_ORIGIN" PORT=8080 \
   EMAIL_FROM="app${at}preview.invalid" PLATFORM_LOCAL_DIR="$HOME/platform" \
   "$CARGO_TARGET_DIR/debug/app" &
 backend=$!
@@ -68,10 +78,10 @@ pnpm install --offline --frozen-lockfile --reporter=silent || pnpm install --fro
 export BACKEND_URL="http://127.0.0.1:8080" NEXT_TELEMETRY_DISABLED=1
 if [ "$WEB_KIND" = server ]; then
   port=3000
-  pnpm dev --hostname 0.0.0.0 &
+  env -u MODEL_TOKEN pnpm dev --hostname 0.0.0.0 &
 else
   port=5173
-  __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS="${PREVIEW_ORIGIN#https://}" pnpm dev --host 0.0.0.0 &
+  env -u MODEL_TOKEN __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS="${PREVIEW_ORIGIN#https://}" pnpm dev --host 0.0.0.0 &
 fi
 frontend=$!
 
@@ -84,30 +94,35 @@ for _ in $(seq 1 300); do
   sleep 1
 done
 
-# Pick up commits added to the branch outside the sandbox, such as an undo
-# (decision 0043). Fast-forward only, so nothing here is ever overwritten;
-# the development servers reload changed files by themselves. The token
-# lasts under an hour: after that a fetch fails, which is logged once.
-fetch() {
-  auth="$(printf 'x-access-token:%s' "$GIT_TOKEN" | base64 | tr -d '\n')"
-  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
-    git -C "$work" fetch --quiet origin "$BRANCH" 2> /dev/null
+# 5. The coding agent (decision 0044). It owns git in the working copy:
+#    it commits and pushes checkpoints and brings in commits added outside
+#    the sandbox, such as an undo (decision 0043); the development servers
+#    reload changed files by themselves. Its rules and protected paths come
+#    from this image, not from the repository.
+runner() {
+  # NODE_USE_ENV_PROXY: Node's built-in fetch uses HTTPS_PROXY only with
+  # it, and the egress proxy is the sandbox's only way out.
+  NODE_USE_ENV_PROXY=1 WORK_DIR="$work" TEMPLATE_DIR=/opt/shipsure/templates/backend-rust-actix \
+    DATABASE_URL="postgres://sandbox@127.0.0.1:5432/app" \
+    node /opt/shipsure/agent-runner/dist/main.js &
+  agent=$!
 }
-fetching=yes
+runner
+restarts=0
 
-# Keep running while both run; the worker stops the task when the session
-# ends or idles.
+# Keep running while all run; the worker stops the task when the session
+# ends or idles. The agent exits by itself when the session has ended.
 while kill -0 "$backend" 2> /dev/null && kill -0 "$frontend" 2> /dev/null; do
   sleep 5
-  if fetch; then
-    before="$(git -C "$work" rev-parse HEAD)"
-    if git -C "$work" merge --ff-only --quiet FETCH_HEAD 2> /dev/null \
-      && [ "$(git -C "$work" rev-parse HEAD)" != "$before" ]; then
-      log "checkpoint applied"
+  if ! kill -0 "$agent" 2> /dev/null; then
+    if wait "$agent"; then
+      log "session ended"
+      exit 0
     fi
-  elif [ "$fetching" = yes ]; then
-    log "fetching the branch failed; later checkpoints need a new session" WARN
-    fetching=no
+    restarts=$((restarts + 1))
+    [ "$restarts" -le 5 ] || fail "the agent keeps stopping"
+    log "the agent stopped; restarting" WARN
+    runner
   fi
 done
 fail "backend or frontend stopped"
