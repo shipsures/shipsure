@@ -4,8 +4,10 @@
 // API's event stream (same origin, the session cookie only), which also
 // keeps the sandbox from the idle stop while the page is open. The preview
 // frame comes from the preview's own origin (TM-011) and reloads after a
-// new checkpoint, once the sandbox has picked it up.
-import { type FormEvent, useEffect, useState, useTransition } from "react";
+// new checkpoint, once the sandbox has picked it up. Every load of the frame
+// goes through a fresh entry link: a reload that replaced the link before it
+// set the preview cookie would leave the frame signed out.
+import { type FormEvent, useCallback, useEffect, useRef, useState, useTransition } from "react";
 
 import type { Checkpoint, Message, Session } from "@/lib/api";
 
@@ -105,10 +107,20 @@ export function Builder({
   const [draft, setDraft] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [undoing, setUndoing] = useState<string | null>(null);
-  const [frame, setFrame] = useState<{ src: string; origin: string } | null>(null);
+  const [frame, setFrame] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
-  const reload = () => setFrame((f) => (f ? { ...f, src: `${f.origin}/?v=${Date.now()}` } : f));
+  // Load the frame through a fresh entry link (five minutes, this user only),
+  // which sets the preview cookie and then shows the app.
+  const enter = useCallback(async () => {
+    const result = await previewLink(workspace, session);
+    if (result.ok) setFrame(result.url);
+    else setNotice(result.message);
+  }, [workspace, session]);
+  const enterRef = useRef(enter);
+  useEffect(() => {
+    enterRef.current = enter;
+  }, [enter]);
 
   // Live updates from the event stream. The browser reconnects by itself;
   // repeated items are dropped by id.
@@ -132,12 +144,7 @@ export function Builder({
         known.add(c.id);
         setUndoing(null);
         for (const ms of RELOAD_AFTER_MS) {
-          timers.push(
-            window.setTimeout(
-              () => setFrame((f) => (f ? { ...f, src: `${f.origin}/?v=${Date.now()}` } : f)),
-              ms,
-            ),
-          );
+          timers.push(window.setTimeout(() => void enterRef.current(), ms));
         }
       }
     });
@@ -147,19 +154,13 @@ export function Builder({
     };
   }, [workspace, session, initialCheckpoints]);
 
-  // Once the app runs, open the preview in the frame with a fresh link.
+  // Once the app runs, open the preview in the frame.
+  const opened = useRef(false);
   useEffect(() => {
-    if (state !== "running" || frame) return;
-    let cancelled = false;
-    void previewLink(workspace, session).then((result) => {
-      if (cancelled) return;
-      if (result.ok) setFrame({ src: result.url, origin: new URL(result.url).origin });
-      else setNotice(result.message);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [state, frame, workspace, session]);
+    if (state !== "running" || opened.current) return;
+    opened.current = true;
+    void enterRef.current();
+  }, [state]);
 
   const active = state === "starting" || state === "running";
 
@@ -282,8 +283,8 @@ export function Builder({
           </h2>
           {frame ? (
             <iframe
-              key={frame.src}
-              src={frame.src}
+              key={frame}
+              src={frame}
               title={text.previewFrame}
               sandbox="allow-scripts allow-same-origin allow-forms"
               referrerPolicy="no-referrer"
@@ -294,7 +295,7 @@ export function Builder({
           )}
           <div className="flex flex-wrap gap-2">
             {frame && (
-              <button type="button" className={secondary} onClick={reload}>
+              <button type="button" className={secondary} onClick={() => void enter()}>
                 {text.previewReload}
               </button>
             )}
