@@ -27,6 +27,10 @@
 /crates/domain/src/secrets.rs    @SvenSjoqvist
 /crates/domain/src/preview.rs    @SvenSjoqvist
 /crates/domain/src/net.rs        @SvenSjoqvist
+# The model proxy and the agent (TM-002, TM-006, TM-015, TM-025)
+/apps/model-proxy/               @SvenSjoqvist
+/apps/agent-runner/              @SvenSjoqvist
+/crates/domain/src/model.rs      @SvenSjoqvist
 # Billing
 /apps/api/src/billing/           @SvenSjoqvist
 # Deploy pipeline and CI

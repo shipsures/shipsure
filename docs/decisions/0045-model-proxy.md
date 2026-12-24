@@ -65,7 +65,8 @@ Billing was checked on 2026-12-24: the test calls of 2026-12-21 cost USD 0.00075
 - **Checked on every request:** signature, expiry, and that the session is still `starting` or `running` in the database. A stopped session's credential stops working at once.
 - **The GitHub token comes through the proxy.**
   - `start.sh` asks for it at start (`POST /v1/session/git-token`), and again before it expires.
-  - The model proxy forwards the verified request to the worker's internal port. Only the model proxy's security group may reach that port. The worker checks the credential again and mints a token for that one repository, contents only, under an hour.
+  - The model proxy forwards the verified request to the worker through a second listener of the platform's internal load balancer (port 8081, `POST /internal/git-token` only). CloudFront's VPC origin uses port 80 only, and the load balancer's security group lets only the model proxy's security group reach 8081. The worker checks the credential again and mints a token for that one repository, contents only, under an hour. The worker had no address of its own; the listener costs nothing extra.
+  - The runner reuses a token until the worker's `use_for_seconds` (50 minutes) runs out, because GitHub limits how many tokens an installation may create.
   - The App's key never leaves the worker, and the token is no longer in the task's environment.
 
 ### 4. Routes
@@ -76,14 +77,16 @@ All routes need the session credential as a bearer token. Bodies are at most 1 M
 | --- | --- |
 | `POST /v1/bedrock/model/agent/converse` and `…/converse-stream` | The model call, in Bedrock's own format, so the AI SDK's Bedrock provider works unchanged (0044). The alias `agent` maps to the configured model; any other id gets 404 |
 | `GET /v1/session/messages?after=` | The customer's messages, for the runner |
-| `POST /v1/session/messages` | The agent's reply, checked for key-like text like a customer's (0043) |
+| `POST /v1/session/messages` | The agent's reply. Key-like text is removed before it is stored (§5), not refused: a refusal would leave the customer without an answer |
 | `POST /v1/session/checkpoints` | A pushed commit with its two summaries. The worker checks that the commit is the branch head before recording it |
 | `POST /v1/session/git-token` | See §3 |
 
 ### 5. Redaction (TM-006)
 
 - **Before forwarding**, every text block (system, messages, tool input and tool results) passes through `shipsure_domain::secrets`. A key-like match is replaced with `[nyckel borttagen]`, and the kind of key is counted in a metric.
-- **The model's answer is checked the same way** before it is stored as a message.
+- **The model's answer is checked the same way** before it is stored as a message: key-like text is replaced with the same marker. Checkpoint summaries with key-like text are refused (400), so the runner writes them again.
+- **Tool-call ids** that look like a key are replaced by a stable id derived from them (`tooluse_r` and 24 hexadecimal characters of their SHA-256), the same in the call and its result, so the model can still pair them.
+- **Only text, tool calls, tool results and reasoning are accepted.** Images, documents and video are refused (binary data cannot be checked for keys), and so are request fields the runner does not need (guardrail and prompt-management references).
 - **Logs** hold the session and workspace ids, model, token counts, cost, latency and outcome. Never content.
 
 ### 6. Metering and budgets (TM-025)
@@ -106,7 +109,13 @@ All routes need the session credential as a bearer token. Bodies are at most 1 M
   - Several calls in flight can together pass a limit by at most their own worst cases, about USD 0.06 each. That is accepted for testers.
 - **Fail closed:** if the database or the price table cannot be read, the call is refused.
 - **An exhausted budget** answers 429 with `urn:shipsure:problem:model-budget-exhausted` and which limit was reached. The runner stops and tells the customer in plain Swedish (or English) that AI work is paused, and whether it resumes in a new session or next month.
-- **An alarm emails the owner** when the platform's monthly spend passes 80 % of the cap. Model spend also shows in the AWS budget alerts.
+- **An alarm emails the owner** when the platform's monthly spend passes 80 % of the cap. The proxy logs the month's spend on every budget check, and a log metric filter turns it into the alarm's metric (AWS does not document alarms on OTLP metrics, 0031). Model spend also shows in the AWS budget alerts.
+- **Usage that Bedrock did not report**, for example when the caller went away mid-stream, is recorded at the call's worst case: Bedrock may have billed it.
+
+### 8. Streaming and time limits (added while building)
+
+- The runner streams every call (ConverseStream). CloudFront waits at most 60 seconds for an origin and the load balancer's idle limit was 30 seconds, while a long answer takes longer; a stream keeps bytes flowing.
+- The model distribution's origin read and keep-alive timeouts are 60 seconds, and the platform load balancer's idle timeout is raised from 30 to 60 seconds.
 
 ### 7. Operations
 

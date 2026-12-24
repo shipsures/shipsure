@@ -7,7 +7,7 @@
 
 ## server-errors
 
-`api-5xx` or `web-5xx`: at least 5 responses with status 5xx from the service's targets in 5 minutes.
+`api-5xx`, `web-5xx`, `preview-proxy-5xx` or `model-proxy-5xx`: at least 5 responses with status 5xx from the service's targets in 5 minutes.
 
 1. Dashboard: "Server errors (5xx)" and "Recent ERROR lines".
 2. Logs of the service around the time: `aws logs tail /shipsure/<env>/<service> --since 30m`.
@@ -55,11 +55,27 @@
 
 ## error-log-lines
 
-`api-errors` or `worker-errors`: the service, or its collector sidecar, logged at least one `ERROR` line in a minute.
+`api-errors`, `worker-errors`, `egress-proxy-errors`, `preview-proxy-errors` or `model-proxy-errors`: the service, or its collector sidecar, logged at least one `ERROR` line in a minute.
 
 1. Dashboard: "Recent ERROR lines" shows the lines, or run Logs Insights on `/shipsure/<env>/<service>`: `filter level = 'ERROR' or level = 'error'`.
 2. A line from the collector (stream `<service>/collector/…`) about exporting means telemetry is not reaching X-Ray or CloudWatch: check the task role's `telemetry` policy and the `xray` and `monitoring` endpoints. The service itself keeps working.
 3. **Alarm drill:** the `alarm-drill` workflow logs one `ERROR` line on purpose (`shipsure-worker alarm-check`) to prove this alarm reaches the owner (M0.9 acceptance). An alarm during a drill is expected.
+
+## model-spend
+
+`model-spend-80-percent`: the platform's model spend this calendar month passed 80 % of the hard cap (USD 5 to start, decision 0033). The model proxy logs the month's spend on every budget check; the alarm reads that field.
+
+1. Dashboard: "Model calls: tokens, cost, refusals". Which sessions and workspaces spent it?
+2. At 100 % the model proxy refuses every call with `model-budget-exhausted` and testers see that AI work is paused until next month. Nothing else breaks.
+3. Raising the cap is the owner's decision (`model_budgets` in `infra/modules/platform-runtime/variables.tf`, then a deploy). See [`model-proxy.md`](model-proxy.md).
+
+## model-errors
+
+`model-bedrock-errors`: Bedrock answered the agent's model with at least 3 server errors in 5 minutes.
+
+1. The model proxy's log: `model call failed` or `model refused the call`, with the status. Bedrock's health: the AWS Health Dashboard for Amazon Bedrock in eu-north-1.
+2. The runner tells the customer the AI service is not answering; nothing is saved half-way. Calls that failed are not billed by Bedrock and the proxy records nothing for a refused call.
+3. If one model stays down, the owner can switch `agent_model` to another allowed model and deploy. See [`model-proxy.md`](model-proxy.md).
 
 ## Alarm drill
 

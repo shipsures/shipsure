@@ -1,5 +1,7 @@
 ## Builder: chat, agent and build sandbox
 
+> **Amended 2026-12-24** ([0044](../decisions/0044-agent-framework-ai-sdk.md), [0045](../decisions/0045-model-proxy.md), proposed): the runner uses the AI SDK. "The platform proxy, which adds the API key" is the model proxy, which calls Bedrock with its own role (there is no key): a separate service behind its own CloudFront address, reached through the egress proxy with a per-session credential. It redacts keys, caps output, meters usage and enforces budgets per session, per workspace and for the platform. GitHub tokens reach the sandbox through it, from the worker.
+
 > **Amended 2026-12-21** ([0033](../decisions/0033-phase-1-free-build.md)): the agent runner is model-neutral. The model proxy calls models on Amazon Bedrock with its own IAM role (no API key), in `eu-north-1` only; the evaluation suite chooses the model. Model spend has a monthly hard cap within the AWS budget.
 
 > **Amended 2026-12-21** ([0034](../decisions/0034-sandboxes-on-fargate.md)): AgentCore Runtime is refused on the Free plan account, so build sandboxes run as one Fargate task per session in a separate VPC, with no task role, until the account leaves the Free plan.
