@@ -52,7 +52,26 @@ describe("the fixed commands (0044 §3)", () => {
     expect(cut.endsWith("THE END")).toBe(true);
     expect(cut.length).toBeLessThan(MAX_OUTPUT_CHARS + 100);
     expect(tail("short")).toBe("short");
-    expect(commandEnv({ HOME: "/h", MODEL_TOKEN: "s" })).toEqual({ HOME: "/h", CI: "true" });
+    expect(
+      commandEnv({
+        HOME: "/h",
+        CC: "clang",
+        CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: "clang",
+        RUSTUP_TOOLCHAIN: "1.100.1",
+        MODEL_TOKEN: "s",
+        MODEL_PROXY_URL: "https://m",
+        GITHUB_TOKEN: "t",
+        AWS_SECRET_ACCESS_KEY: "k",
+        DB_PASSWORD: "p",
+        API_KEY: "a",
+      }),
+    ).toEqual({
+      HOME: "/h",
+      CC: "clang",
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: "clang",
+      RUSTUP_TOOLCHAIN: "1.100.1",
+      CI: "true",
+    });
   });
 });
 

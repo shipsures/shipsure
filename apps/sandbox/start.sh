@@ -100,7 +100,9 @@ done
 #    reload changed files by themselves. Its rules and protected paths come
 #    from this image, not from the repository.
 runner() {
-  WORK_DIR="$work" TEMPLATE_DIR=/opt/shipsure/templates/backend-rust-actix \
+  # NODE_USE_ENV_PROXY: Node's built-in fetch uses HTTPS_PROXY only with
+  # it, and the egress proxy is the sandbox's only way out.
+  NODE_USE_ENV_PROXY=1 WORK_DIR="$work" TEMPLATE_DIR=/opt/shipsure/templates/backend-rust-actix \
     DATABASE_URL="postgres://sandbox@127.0.0.1:5432/app" \
     node /opt/shipsure/agent-runner/dist/main.js &
   agent=$!

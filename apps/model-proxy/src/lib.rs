@@ -190,7 +190,14 @@ fn bearer(req: &HttpRequest) -> Option<&str> {
 impl<M: Models> Proxy<M> {
     /// Check host, credential and session. `Err` is the response to send.
     async fn caller(&self, req: &HttpRequest) -> Result<Caller, Refusal> {
-        let host = req.connection_info().host().to_ascii_lowercase();
+        // The Host header itself (CloudFront passes the viewer's), not a
+        // forwarded header a client could set.
+        let host = req
+            .headers()
+            .get(header::HOST)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_ascii_lowercase();
         if host != self.settings.host {
             self.metrics.refused("host");
             return Err(Box::new(problem(

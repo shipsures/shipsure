@@ -88,34 +88,16 @@ export function tail(text: string, max = MAX_OUTPUT_CHARS): string {
     : `[… ${String(text.length - max)} characters cut …]\n${text.slice(-max)}`;
 }
 
-/** Variables passed to commands: what a build needs, nothing the sandbox
- * holds for the platform (the model-proxy credential stays out). */
+/** Variables never passed to commands: the platform's credential, and
+ * anything named like a credential. Everything else the image sets (the
+ * toolchain, the linker, the egress proxy) is needed to build. */
+const CREDENTIAL_NAME = /(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|_KEY$|^KEY$)/i;
+
+/** The environment for commands: the runner's own, without credentials. */
 export function commandEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const keep = [
-    "PATH",
-    "HOME",
-    "LANG",
-    "TERM",
-    "HTTPS_PROXY",
-    "HTTP_PROXY",
-    "NO_PROXY",
-    "https_proxy",
-    "http_proxy",
-    "no_proxy",
-    "CARGO_HOME",
-    "RUSTUP_HOME",
-    "CARGO_TARGET_DIR",
-    "CARGO_NET_OFFLINE",
-    "DATABASE_URL",
-    "PNPM_HOME",
-    "npm_config_store_dir",
-    "NEXT_TELEMETRY_DISABLED",
-    "CI",
-  ];
   const out: NodeJS.ProcessEnv = {};
-  for (const k of keep) {
-    const v = env[k];
-    if (v !== undefined) out[k] = v;
+  for (const [k, v] of Object.entries(env)) {
+    if (v !== undefined && !CREDENTIAL_NAME.test(k) && k !== "MODEL_PROXY_URL") out[k] = v;
   }
   out.CI = "true";
   return out;
