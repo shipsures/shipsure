@@ -6,8 +6,9 @@
 use std::{fmt, future::Future, net::Ipv4Addr};
 
 /// What a sandbox starts with. Everything here ends up inside the sandbox,
-/// so it holds only what the session needs: one repository, a short-lived
-/// token for that repository's contents, and the preview origin.
+/// so it holds only what the session needs: one repository, its working
+/// branch, and the session's model-proxy credential, with which it fetches
+/// short GitHub tokens through the model proxy (decision 0045 §3).
 #[derive(Clone, PartialEq, Eq)]
 pub struct SandboxSpec {
     /// The builder session (`ses_…`); the sandbox is found by it.
@@ -16,8 +17,8 @@ pub struct SandboxSpec {
     pub repository: String,
     /// The session's working branch, `work/<session-id>`.
     pub branch: String,
-    /// Installation token limited to this repository's contents (TM-048).
-    pub git_token: String,
+    /// The session's model-proxy credential (decision 0045 §3; TM-015).
+    pub model_token: String,
     /// `static` or `server` (decision 0005): which development server runs.
     pub web_kind: String,
 }
@@ -28,7 +29,7 @@ impl fmt::Debug for SandboxSpec {
             .field("session_id", &self.session_id)
             .field("repository", &self.repository)
             .field("branch", &self.branch)
-            .field("git_token", &"<redacted>")
+            .field("model_token", &"<redacted>")
             .field("web_kind", &self.web_kind)
             .finish()
     }
@@ -131,11 +132,11 @@ mod tests {
             session_id: "ses_1".into(),
             repository: "org/app".into(),
             branch: "work/ses_1".into(),
-            git_token: "ghs_secret_value".into(),
+            model_token: "v1.model.secret_value".into(),
             web_kind: "static".into(),
         };
         let shown = format!("{spec:?}");
-        assert!(!shown.contains("ghs_secret_value"));
+        assert!(!shown.contains("secret_value"));
         assert!(shown.contains("<redacted>"));
         assert_eq!(spec.preview_port(), 5173);
     }

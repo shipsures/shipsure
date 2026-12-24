@@ -40,7 +40,9 @@ impl ModelSession {
     }
 }
 
-/// The session, if it exists in `workspace`.
+/// The session, if it exists in `workspace`. Row-level security already
+/// hides other workspaces' sessions; the explicit filter keeps that true
+/// even for a role that bypasses it.
 ///
 /// # Errors
 /// [`DbError::Database`] if the query fails.
@@ -53,8 +55,9 @@ pub async fn session(
     let row = sqlx::query!(
         "SELECT s.state, s.working_branch, p.repository
          FROM builder_sessions s JOIN projects p ON p.id = s.project_id
-         WHERE s.id = $1",
-        session.as_str()
+         WHERE s.id = $1 AND s.workspace_id = $2",
+        session.as_str(),
+        workspace.as_str()
     )
     .fetch_optional(&mut *tx)
     .await

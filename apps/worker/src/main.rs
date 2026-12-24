@@ -300,12 +300,33 @@ async fn main() -> Result<(), StartupError> {
     if let Ok(environment) = env::var("ENVIRONMENT") {
         repositories = repositories.tagged(&environment);
     }
-    let sessions = sandboxes()
-        .await
-        .map(|runtime| Sessions::new(runtime, repositories.github()));
+    // Signs sandboxes' model-proxy credentials and checks them for git
+    // tokens (decision 0045 §3). Injected from Secrets Manager.
+    let model_keys = env::var("MODEL_KEY")
+        .ok()
+        .and_then(|k| shipsure_domain::model::ModelKeys::new(k.as_bytes()).ok())
+        .map(Arc::new);
+    if model_keys.is_none() {
+        tracing::warn!("MODEL_KEY missing or too short: builder sessions cannot start");
+    }
+    let sessions = match (sandboxes().await, &model_keys) {
+        (Some(runtime), Some(keys)) => Some(Sessions::new(
+            runtime,
+            repositories.github(),
+            Arc::clone(keys),
+        )),
+        _ => None,
+    };
     if sessions.is_none() {
         tracing::warn!("no sandbox runtime configured: builder sessions cannot start");
     }
+    let git_tokens = model_keys.map(|keys| {
+        web::Data::new(shipsure_worker::git_tokens::GitTokens::new(
+            keys,
+            repositories.github(),
+            pool.clone(),
+        ))
+    });
     let handler = PlatformHandler {
         pool: pool.clone(),
         repositories,
@@ -322,8 +343,15 @@ async fn main() -> Result<(), StartupError> {
     let health_pool = web::Data::new(pool);
     tracing::info!(%bind, "starting");
     HttpServer::new(move || {
-        App::new()
-            .app_data(health_pool.clone())
+        let mut app = App::new();
+        if let Some(tokens) = &git_tokens {
+            // Reached only from the model proxy (its security group).
+            app = app.app_data(tokens.clone()).route(
+                "/internal/git-token",
+                web::post().to(shipsure_worker::git_tokens::route),
+            );
+        }
+        app.app_data(health_pool.clone())
             .route(
                 "/healthz",
                 web::get().to(|| async {
@@ -333,7 +361,7 @@ async fn main() -> Result<(), StartupError> {
             .route("/readyz", web::get().to(readyz))
     })
     .bind(&bind)?
-    .workers(1)
+    .workers(2)
     .shutdown_timeout(25)
     .run()
     .await?;

@@ -285,6 +285,30 @@ async fn session(pool: &PgPool, repository: &str) -> (WorkspaceId, BuilderSessio
 }
 
 #[cfg(test)]
+/// A pool as the application role, as the worker connects in production
+/// (row-level security applies). Call after [`pool`] has migrated.
+async fn app_pool(db: &TestDatabase, admin: &PgPool) -> PgPool {
+    const PASSWORD: &str = "worker-test-password";
+    shipsure_db::set_app_role_password(admin, PASSWORD)
+        .await
+        .expect("password");
+    shipsure_db::lazy_pool(&shipsure_db::PoolConfig {
+        connect: shipsure_db::Connect::Parts {
+            host: "127.0.0.1".to_owned(),
+            port: db.port,
+            database: "postgres".to_owned(),
+            user: shipsure_db::APP_ROLE.to_owned(),
+            password: PASSWORD.to_owned(),
+        },
+        root_cert: None,
+        max_connections: 4,
+        acquire_timeout: Duration::from_secs(5),
+        require_tls: false,
+    })
+    .expect("app pool")
+}
+
+#[cfg(test)]
 fn handler(pool: &PgPool, github: GitHub) -> PlatformHandler {
     PlatformHandler {
         pool: pool.clone(),
@@ -397,4 +421,158 @@ async fn only_browser_test_repositories_can_be_seeded() {
         .expect_err("refused");
     assert!(error.to_string().contains("browser-test"), "{error}");
     assert_eq!(git.history(&format!("work/{sid}")).len(), 1);
+}
+
+#[actix_web::test]
+async fn the_agents_checkpoint_is_recorded_only_at_the_branch_head() {
+    let db = TestDatabase::start().expect("db");
+    let pool = pool(&db).await;
+    let (workspace, sid) = session(&pool, "apps-org/butik-1a2b3c4d").await;
+    let branch = format!("work/{sid}");
+    let git = web::Data::new(Git::with_branch(&branch));
+    let head = git.history(&branch)[0].clone();
+    let handler = handler(&pool, github(git.clone()));
+    let queue = MemoryQueue::default();
+    let report = |commit: String| {
+        let pool = pool.clone();
+        let workspace = workspace.clone();
+        let sid = sid.clone();
+        async move {
+            shipsure_db::model::report_checkpoint(
+                &pool,
+                &workspace,
+                &sid,
+                shipsure_db::model::ReportedCheckpoint {
+                    commit_sha: &commit,
+                    summary: "La till en knapp",
+                    technical_summary: "Added a button to the start page.",
+                },
+            )
+            .await
+            .expect("report")
+        }
+    };
+    let scope = tenancy::Scope {
+        user: None,
+        workspace: Some(workspace.clone()),
+    };
+
+    // A commit that is not on the branch is not recorded.
+    assert!(report("f".repeat(40)).await);
+    relay_once(&pool, &queue).await.expect("relay");
+    consume_once(&pool, &queue, &handler, Duration::ZERO)
+        .await
+        .expect("consume");
+    let listed = chat::list_checkpoints(&pool, &scope, &sid, None, 100)
+        .await
+        .expect("list")
+        .expect("session");
+    assert!(listed.is_empty());
+
+    // The branch head is, once, with both summaries.
+    for _ in 0..2 {
+        assert!(report(head.clone()).await);
+        relay_once(&pool, &queue).await.expect("relay");
+        consume_once(&pool, &queue, &handler, Duration::ZERO)
+            .await
+            .expect("consume");
+    }
+    let listed = chat::list_checkpoints(&pool, &scope, &sid, None, 100)
+        .await
+        .expect("list")
+        .expect("session");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].summary, "La till en knapp");
+    let technical = shipsure_db::sqlx::query_scalar::<_, Option<String>>(
+        "SELECT technical_summary FROM checkpoints",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("technical");
+    assert_eq!(
+        technical.as_deref(),
+        Some("Added a button to the start page.")
+    );
+
+    // An ended session reports nothing more.
+    shipsure_db::builder::end_session(&pool, &workspace, &sid, "stopped", "idle")
+        .await
+        .expect("end");
+    assert!(!report(head).await);
+}
+
+#[actix_web::test]
+async fn git_tokens_go_only_to_an_active_sessions_credential() {
+    use actix_web::test;
+    use shipsure_domain::model::ModelKeys;
+    use shipsure_worker::git_tokens::{self, GitTokens};
+
+    let db = TestDatabase::start().expect("db");
+    let pool = pool(&db).await;
+    let (workspace, sid) = session(&pool, "apps-org/butik-1a2b3c4d").await;
+    let git = web::Data::new(Git::with_branch(&format!("work/{sid}")));
+    let keys = std::sync::Arc::new(ModelKeys::new(&[3u8; 32]).expect("key"));
+    // As the application role, as in production.
+    let app_pool = app_pool(&db, &pool).await;
+    let tokens = web::Data::new(GitTokens::new(
+        keys.clone(),
+        Some(std::sync::Arc::new(github(git))),
+        app_pool,
+    ));
+    let app = test::init_service(
+        App::new()
+            .app_data(tokens)
+            .route("/internal/git-token", web::post().to(git_tokens::route)),
+    )
+    .await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_secs();
+    let ask = |bearer: Option<String>| {
+        let mut req = test::TestRequest::post().uri("/internal/git-token");
+        if let Some(b) = bearer {
+            req = req.insert_header(("authorization", format!("Bearer {b}")));
+        }
+        req.to_request()
+    };
+    let good = keys
+        .issue(sid.as_str(), workspace.as_str(), now)
+        .expect("issue");
+    let res = test::call_service(&app, ask(Some(good.clone()))).await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(
+        res.headers()
+            .get("cache-control")
+            .and_then(|v| v.to_str().ok()),
+        Some("no-store")
+    );
+    let body: Value = test::read_body_json(res).await;
+    assert_eq!(body["token"], "ghs_test");
+    assert_eq!(body["use_for_seconds"], 3000);
+
+    // No credential, another key's, or one pairing the session with another
+    // workspace: refused.
+    let other = ModelKeys::new(&[4u8; 32])
+        .expect("key")
+        .issue(sid.as_str(), workspace.as_str(), now)
+        .expect("issue");
+    let crossed = keys
+        .issue(sid.as_str(), "ws_01jq0000000000000000000000", now)
+        .expect("issue");
+    for bad in [
+        None,
+        Some(other),
+        Some(crossed),
+        Some("v1.model.x".to_owned()),
+    ] {
+        let res = test::call_service(&app, ask(bad.clone())).await;
+        assert_eq!(res.status(), 401, "{bad:?}");
+    }
+    // A stopped session's credential is refused at once.
+    shipsure_db::builder::end_session(&pool, &workspace, &sid, "stopped", "idle")
+        .await
+        .expect("end");
+    let res = test::call_service(&app, ask(Some(good))).await;
+    assert_eq!(res.status(), 401);
 }

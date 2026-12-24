@@ -21,6 +21,12 @@ mod common;
 #[cfg(test)]
 use common::{credentials, pool};
 
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 #[cfg(test)]
 #[derive(Default)]
 struct Fake {
@@ -380,9 +386,12 @@ async fn sandboxes_start_run_idle_stop_and_fail() {
 
     let fake = web::Data::new(Fake::default());
     let sandboxes = std::sync::Arc::new(FakeSandboxes::default());
+    let model_keys =
+        std::sync::Arc::new(shipsure_domain::model::ModelKeys::new(&[5u8; 32]).expect("model key"));
     let sessions = Sessions::new(
         sandboxes.clone(),
         Some(std::sync::Arc::new(github(fake.clone()))),
+        model_keys.clone(),
     );
     let handler = PlatformHandler {
         pool: pool.clone(),
@@ -405,7 +414,13 @@ async fn sandboxes_start_run_idle_stop_and_fail() {
     assert_eq!(spec.session_id, first.id.as_str());
     assert_eq!(spec.repository, "apps-org/butik-12345678");
     assert_eq!(spec.branch, format!("work/{}", first.id.as_str()));
-    assert_eq!(spec.git_token, "ghs_test");
+    // The sandbox gets the session's model-proxy credential, not a GitHub
+    // token (decision 0045 §3).
+    let grant = model_keys
+        .verify(&spec.model_token, now_secs())
+        .expect("a valid credential");
+    assert_eq!(grant.session, first.id.as_str());
+    assert_eq!(grant.workspace, workspace.as_str());
     assert_eq!(spec.web_kind, "static");
     assert_eq!(
         *fake.branches.lock().expect("lock"),
@@ -513,7 +528,7 @@ async fn sandboxes_start_run_idle_stop_and_fail() {
     );
 
     // Without the App key a start waits for a retry.
-    let no_app = Sessions::new(sandboxes.clone(), None);
+    let no_app = Sessions::new(sandboxes.clone(), None, model_keys.clone());
     let fifth = started(start(1).await.expect("start"));
     assert!(
         no_app

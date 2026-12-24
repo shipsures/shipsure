@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod checkpoints;
+pub mod git_tokens;
 pub mod repositories;
 pub mod sessions;
 pub mod templates;
@@ -163,6 +164,12 @@ impl Handler for PlatformHandler {
                     WorkerError::Handler("the GitHub App key is not stored yet".to_owned())
                 })?;
                 checkpoints::undo(&self.pool, &github, &envelope.payload).await
+            }
+            shipsure_db::model::CHECKPOINT_RECORD_TOPIC => {
+                let github = self.repositories.github().ok_or_else(|| {
+                    WorkerError::Handler("the GitHub App key is not stored yet".to_owned())
+                })?;
+                checkpoints::record(&self.pool, &github, &envelope.payload).await
             }
             _ => ping(envelope),
         }

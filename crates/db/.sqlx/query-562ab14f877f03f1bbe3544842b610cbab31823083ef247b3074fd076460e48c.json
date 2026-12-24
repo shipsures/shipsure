@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.state, s.working_branch, p.repository\n         FROM builder_sessions s JOIN projects p ON p.id = s.project_id\n         WHERE s.id = $1",
+  "query": "SELECT s.state, s.working_branch, p.repository\n         FROM builder_sessions s JOIN projects p ON p.id = s.project_id\n         WHERE s.id = $1 AND s.workspace_id = $2",
   "describe": {
     "columns": [
       {
@@ -39,6 +39,7 @@
     ],
     "parameters": {
       "Left": [
+        "Text",
         "Text"
       ]
     },
@@ -48,5 +49,5 @@
       true
     ]
   },
-  "hash": "306e9687d0858f3498b40a620ce6cdf1cf754c96d4371ea2f24b44fd5940d6c5"
+  "hash": "562ab14f877f03f1bbe3544842b610cbab31823083ef247b3074fd076460e48c"
 }

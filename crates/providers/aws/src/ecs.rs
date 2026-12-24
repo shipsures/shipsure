@@ -148,7 +148,7 @@ impl Sandboxes for EcsSandboxes {
                             .environment(env("SESSION_ID", &spec.session_id))
                             .environment(env("REPOSITORY", &spec.repository))
                             .environment(env("BRANCH", &spec.branch))
-                            .environment(env("GIT_TOKEN", &spec.git_token))
+                            .environment(env("MODEL_TOKEN", &spec.model_token))
                             .environment(env("WEB_KIND", &spec.web_kind))
                             .build(),
                     )
