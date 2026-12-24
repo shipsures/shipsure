@@ -116,21 +116,9 @@ export async function handleRequest(o: RequestOptions): Promise<Outcome> {
     stopWhen: () => o.context.finished || o.guard.stopped !== null,
     maxOutputTokens: 8192,
   });
-  try {
-    const result = await agent.generate({ messages: history(o.chat) });
-    if (o.context.finished) return { kind: "finished" };
-    const stopped = o.guard.stopped;
-    if (stopped !== null) {
-      log("agent stopped", { reason: stopped });
-      await say(stopMessage(o.language, stopped));
-      return { kind: "stopped", reason: stopped };
-    }
-    // The model answered in text without a tool: that is its reply.
-    const text = result.text.trim();
-    await say(text.length > 0 ? text.slice(0, 4000) : message(o.language, "failed"));
-    return { kind: "answered" };
-  } catch (e) {
-    if (e instanceof SessionEnded) return { kind: "ended" };
+  // What the customer hears when the model call failed.
+  const failed = async (e: unknown): Promise<Outcome> => {
+    if (e instanceof SessionEnded || o.context.ended === true) return { kind: "ended" };
     if (o.budget.limit !== null) {
       log("model budget exhausted", { limit: o.budget.limit });
       await say(budgetMessage(o.language, o.budget.limit)).catch(() => undefined);
@@ -144,5 +132,30 @@ export async function handleRequest(o: RequestOptions): Promise<Outcome> {
       message(o.language, status !== undefined && status >= 500 ? "unavailable" : "failed"),
     ).catch(() => undefined);
     return { kind: "failed" };
+  };
+  try {
+    // Streamed, so bytes keep flowing through CloudFront and the load
+    // balancer while the model writes (their idle limits are under a
+    // minute; a long answer takes longer).
+    const result = await agent.stream({ messages: history(o.chat) });
+    let failure: { error: unknown } | null = null;
+    for await (const part of result.stream) {
+      if (part.type === "error") failure = { error: part.error };
+    }
+    if (o.context.ended === true) return { kind: "ended" };
+    if (failure !== null) return await failed(failure.error);
+    if (o.context.finished) return { kind: "finished" };
+    const stopped = o.guard.stopped;
+    if (stopped !== null) {
+      log("agent stopped", { reason: stopped });
+      await say(stopMessage(o.language, stopped));
+      return { kind: "stopped", reason: stopped };
+    }
+    // The model answered in text without a tool: that is its reply.
+    const text = (await result.text).trim();
+    await say(text.length > 0 ? text.slice(0, 4000) : message(o.language, "failed"));
+    return { kind: "answered" };
+  } catch (e) {
+    return failed(e);
   }
 }

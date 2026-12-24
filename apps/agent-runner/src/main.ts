@@ -24,7 +24,7 @@ import { type ChatMessage, ProxyUnavailable, SessionClient, SessionEnded } from 
 /** Most earlier messages given to the model with a request. */
 export const HISTORY = 40;
 const POLL_MS = 3_000;
-const PULL_EVERY_MS = 30_000;
+const PULL_EVERY_MS = 10_000;
 
 function setting(name: string): string {
   const v = process.env[name];

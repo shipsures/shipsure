@@ -16,6 +16,8 @@ import {
 } from "./git.js";
 import { BRANCH, repo } from "./test/fixtures.js";
 
+const AT = "@";
+
 describe("git in the working copy", () => {
   it("parses status including renames", () => {
     expect(parseStatus(" M a.txt\0?? new/b.txt\0R  c.txt\0old-c.txt\0")).toEqual([
@@ -66,7 +68,7 @@ describe("git in the working copy", () => {
       Promise.resolve({
         code: 1,
         stdout: "",
-        stderr: `fatal: https://x-access-token:ghs_secret${"@"}github.com`,
+        stderr: `fatal: https://x-access-token:ghs_secret${AT}github.com`,
       });
     await expect(push(fake, "/w", BRANCH, "t")).rejects.toThrow(/^git push failed$/);
   });

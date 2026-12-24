@@ -7,6 +7,7 @@
 #   docker build --target collector -t shipsure-collector .
 #   docker build --target egress-proxy -t shipsure-egress-proxy .
 #   docker build --target preview-proxy -t shipsure-preview-proxy .
+#   docker build --target model-proxy -t shipsure-model-proxy .
 #   docker build --target sandbox -t shipsure-sandbox .   (arm64 only)
 # The binaries are fully static (musl), so the runtime image is distroless
 # "static": no C library, no shell, no package manager; non-root user 65532.
@@ -43,11 +44,13 @@ COPY apps/api apps/api
 COPY apps/worker apps/worker
 COPY apps/egress-proxy apps/egress-proxy
 COPY apps/preview-proxy apps/preview-proxy
+COPY apps/model-proxy apps/model-proxy
 COPY crates crates
 RUN target="$(uname -m)-unknown-linux-musl" \
     && cargo auditable build --release --locked --target "$target" \
        --bin shipsure-api --bin shipsure-worker --bin shipsure-egress-proxy --bin shipsure-preview-proxy \
-    && for b in shipsure-api shipsure-worker shipsure-egress-proxy shipsure-preview-proxy; do cp "target/$target/release/$b" /out/; done
+       --bin shipsure-model-proxy \
+    && for b in shipsure-api shipsure-worker shipsure-egress-proxy shipsure-preview-proxy shipsure-model-proxy; do cp "target/$target/release/$b" /out/; done
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS api
 COPY --from=build /out/shipsure-api /usr/local/bin/shipsure-api
@@ -83,6 +86,15 @@ USER 65532:65532
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/local/bin/shipsure-preview-proxy", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/shipsure-preview-proxy"]
+
+# The model proxy (decision 0045).
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS model-proxy
+COPY --from=build /out/shipsure-model-proxy /usr/local/bin/shipsure-model-proxy
+COPY --from=build /out/rds-ca.pem /etc/ssl/rds/eu-north-1-bundle.pem
+USER 65532:65532
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/local/bin/shipsure-model-proxy", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/shipsure-model-proxy"]
 
 # --- web (Next.js standalone server) ---------------------------------------
 # Alpine (musl): Debian- and Wolfi-based Node images carried unfixed high CVEs
@@ -137,6 +149,19 @@ COPY infra/otel-collector/config.yaml /etc/otelcol/config.yaml
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/otelcol"]
 CMD ["--config=/etc/otelcol/config.yaml"]
+
+# --- agent runner (decision 0044), for the sandbox image ----------------------
+# Compiled TypeScript with only its production dependencies (pnpm deploy),
+# so the image scan and SBOM see every package it ships.
+FROM docker.io/library/node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS agent-runner-build
+WORKDIR /src
+RUN npm install --global --no-fund --no-audit pnpm@12.30.1
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/agent-runner/package.json apps/agent-runner/package.json
+RUN pnpm install --frozen-lockfile --filter @shipsure/agent-runner...
+COPY apps/agent-runner apps/agent-runner
+RUN pnpm --filter @shipsure/agent-runner build \
+    && pnpm --filter @shipsure/agent-runner deploy --prod /out/agent-runner
 
 # --- sandbox (builder sessions, decision 0041) -------------------------------
 # Alpine, like the web image (Debian-based toolchain images carry unfixed
@@ -199,6 +224,7 @@ RUN cd /opt/shipsure/templates/backend-rust-actix/backend \
     && rm -rf /opt/shipsure/target/debug/app /opt/shipsure/target/debug/deps/app-* \
     && rm -rf /opt/rust/cargo/registry/src
 COPY --chown=0:0 apps/sandbox/start.sh apps/sandbox/probe.sh /opt/shipsure/bin/
+COPY --from=agent-runner-build --chown=0:0 /out/agent-runner /opt/shipsure/agent-runner
 WORKDIR /home/sandbox
 EXPOSE 3000 5173
 ENTRYPOINT ["/opt/shipsure/bin/start.sh"]

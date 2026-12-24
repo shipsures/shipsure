@@ -6,6 +6,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { EventStreamCodec } from "@smithy/eventstream-codec";
+import { fromUtf8, toUtf8 } from "@smithy/util-utf8";
+
 import { SessionClient } from "../proxy.js";
 
 export const TEMPLATE_PROTECTED = readFileSync(
@@ -112,4 +115,46 @@ export function fakeProxy(answers: Partial<Record<string, () => Response>> = {})
     fetchFn,
     client: new SessionClient("https://models.example.test", "v1.model.cred", fetchFn),
   };
+}
+
+/** A ConverseStream answer as Bedrock sends it: one event-stream message
+ * per event (what the model proxy passes through unchanged). */
+export function eventStream(events: [string, unknown][]): Response {
+  const codec = new EventStreamCodec(toUtf8, fromUtf8);
+  const frames = events.map(([type, payload]) =>
+    codec.encode({
+      headers: {
+        ":message-type": { type: "string", value: "event" },
+        ":event-type": { type: "string", value: type },
+        ":content-type": { type: "string", value: "application/json" },
+      },
+      body: fromUtf8(JSON.stringify(payload)),
+    }),
+  );
+  const total = frames.reduce((n, f) => n + f.length, 0);
+  const all = new Uint8Array(total);
+  let at = 0;
+  for (const f of frames) {
+    all.set(f, at);
+    at += f.length;
+  }
+  return new Response(all, { headers: { "content-type": "application/vnd.amazon.eventstream" } });
+}
+
+/** A streamed answer that calls one tool. */
+export function toolUseStream(id: string, name: string, input: unknown): Response {
+  return eventStream([
+    ["messageStart", { role: "assistant" }],
+    ["contentBlockStart", { contentBlockIndex: 0, start: { toolUse: { toolUseId: id, name } } }],
+    [
+      "contentBlockDelta",
+      { contentBlockIndex: 0, delta: { toolUse: { input: JSON.stringify(input) } } },
+    ],
+    ["contentBlockStop", { contentBlockIndex: 0 }],
+    ["messageStop", { stopReason: "tool_use" }],
+    [
+      "metadata",
+      { usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 }, metrics: { latencyMs: 1 } },
+    ],
+  ]);
 }

@@ -18,7 +18,7 @@ import {
 import { type Git, changedPaths, commitAll, execGit, push, restore } from "./git.js";
 import { LoopGuard, failureSignature } from "./loop.js";
 import { PathError, type Workspace } from "./paths.js";
-import type { SessionClient } from "./proxy.js";
+import { type SessionClient, SessionEnded } from "./proxy.js";
 
 /** Largest file read whole. */
 export const MAX_READ_BYTES = 100_000;
@@ -44,6 +44,8 @@ export interface ToolContext {
   readonly runner?: Runner;
   /** Set when the request is finished (a reply was posted). */
   finished: boolean;
+  /** Set when the proxy said the session has ended. */
+  ended?: boolean;
 }
 
 function refusal(e: unknown): { error: string } {
@@ -74,9 +76,19 @@ async function walk(root: string, rel: string, out: string[], limit: number): Pr
 export function makeTools(ctx: ToolContext) {
   const git = ctx.git ?? execGit;
   const runner = ctx.runner ?? execRunner;
-  const counted = <T>(name: string, input: unknown, run: () => Promise<T>): Promise<T> => {
+  const counted = async <T>(name: string, input: unknown, run: () => Promise<T>): Promise<T> => {
     ctx.guard.call(name, input);
-    return run();
+    try {
+      return await run();
+    } catch (e) {
+      // The SDK hands a tool's error back to the model; an ended session
+      // must stop the loop instead.
+      if (e instanceof SessionEnded) {
+        ctx.ended = true;
+        ctx.finished = true;
+      }
+      throw e;
+    }
   };
 
   return {

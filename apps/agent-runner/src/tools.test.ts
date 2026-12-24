@@ -1,7 +1,7 @@
 import { existsSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 
-import { MockLanguageModelV4 } from "ai/test";
+import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
 import { describe, expect, it } from "vitest";
 
 import { handleRequest } from "./agent.js";
@@ -18,12 +18,15 @@ const usage = {
 
 function call(id: string, toolName: string, input: unknown) {
   return {
-    content: [
+    stream: convertArrayToReadableStream([
+      { type: "stream-start" as const, warnings: [] },
       { type: "tool-call" as const, toolCallId: id, toolName, input: JSON.stringify(input) },
-    ],
-    finishReason: { unified: "tool-calls" as const, raw: "tool_use" },
-    usage,
-    warnings: [],
+      {
+        type: "finish" as const,
+        finishReason: { unified: "tool-calls" as const, raw: "tool_use" },
+        usage,
+      },
+    ]),
   };
 }
 
@@ -38,7 +41,7 @@ async function results(
   const proxy = fakeProxy();
   const guard = new LoopGuard();
   const model = new MockLanguageModelV4({
-    doGenerate: [
+    doStream: [
       ...calls.map(([name, input], i) => call(`c${String(i)}`, name, input)),
       call("end", "reply_to_customer", { message: "ok" }),
     ],
@@ -60,7 +63,7 @@ async function results(
       finished: false,
     },
   });
-  const prompt = model.doGenerateCalls.at(-1)?.prompt ?? [];
+  const prompt = model.doStreamCalls.at(-1)?.prompt ?? [];
   const outputs = prompt
     .filter((m) => m.role === "tool")
     .flatMap((m) => m.content)

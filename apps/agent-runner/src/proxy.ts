@@ -28,11 +28,19 @@ export class SessionClient {
   readonly #base: string;
   readonly #credential: string;
   readonly #fetch: Fetch;
+  readonly #now: () => number;
+  #token: { value: GitToken; until: number } | null = null;
 
-  constructor(base: string, credential: string, fetchFn: Fetch = fetch) {
+  constructor(
+    base: string,
+    credential: string,
+    fetchFn: Fetch = fetch,
+    now: () => number = Date.now,
+  ) {
     this.#base = base.replace(/\/+$/, "");
     this.#credential = credential;
     this.#fetch = fetchFn;
+    this.#now = now;
   }
 
   async #call(method: "GET" | "POST", path: string, body?: unknown): Promise<Response> {
@@ -81,10 +89,15 @@ export class SessionClient {
     });
   }
 
-  /** A GitHub token for this session's repository. */
+  /** A GitHub token for this session's repository, reused until the
+   * worker's `use_for_seconds` runs out (GitHub limits how many tokens an
+   * installation may create). */
   async gitToken(): Promise<GitToken> {
+    if (this.#token !== null && this.#now() < this.#token.until) return this.#token.value;
     const res = await this.#call("POST", "/v1/session/git-token");
-    return (await res.json()) as GitToken;
+    const value = (await res.json()) as GitToken;
+    this.#token = { value, until: this.#now() + Math.max(0, value.use_for_seconds - 60) * 1000 };
+    return value;
   }
 }
 

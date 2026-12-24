@@ -3,6 +3,21 @@ import { describe, expect, it } from "vitest";
 import { ProxyUnavailable, SessionClient, SessionEnded, budgetLimit } from "./proxy.js";
 import { fakeProxy } from "./test/fixtures.js";
 
+describe("git tokens", () => {
+  it("are reused until shortly before they run out", async () => {
+    let now = 0;
+    const p = fakeProxy();
+    const client = new SessionClient("https://x.test", "c", p.fetchFn, () => now);
+    await client.gitToken();
+    now = 2_000_000;
+    await client.gitToken();
+    expect(p.calls).toHaveLength(1);
+    now = 2_950_000;
+    await client.gitToken();
+    expect(p.calls).toHaveLength(2);
+  });
+});
+
 describe("the session routes", () => {
   it("send the credential on every call and the reply with its key", async () => {
     const p = fakeProxy();
