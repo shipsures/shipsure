@@ -2812,6 +2812,7 @@ name = "shipsure-preview-proxy"
 version = "0.0.0"
 dependencies = [
  "actix-web",
+ "futures-util",
  "reqwest",
  "serde",
  "shipsure-domain",

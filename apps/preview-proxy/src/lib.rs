@@ -13,6 +13,10 @@
 //!   preview in a frame: every response allows framing by that origin only,
 //!   and the preview cookie is partitioned (CHIPS), so it exists only under
 //!   the site that set it: the preview itself, or the builder's frame.
+//! - A WebSocket upgrade (the development servers' live reload, decision
+//!   0043) passes the same checks, then the proxy relays the upgraded
+//!   connection to the same sandbox address, for at most the cookie's
+//!   lifetime.
 #![forbid(unsafe_code)]
 
 use std::{
@@ -357,7 +361,8 @@ async fn forward<L: Locate>(
         return not_signed_in(proxy.frame_ancestors());
     };
     if req.headers().contains_key(header::UPGRADE) {
-        // Live reload over WebSockets arrives with live edits (M1.8).
+        // WebSockets come through `websocket` (a guarded route); any other
+        // upgrade is refused.
         return HttpResponse::NotImplemented().finish();
     }
     let addr = match proxy.address(&grant.session).await {
@@ -440,6 +445,173 @@ async fn forward<L: Locate>(
     }
 }
 
+/// Longest a relayed WebSocket stays open: the preview cookie's lifetime.
+pub const MAX_WEBSOCKET: Duration = Duration::from_secs(60 * 60);
+/// Largest upgrade answer head accepted from a sandbox.
+const MAX_UPGRADE_HEAD: usize = 16 * 1024;
+/// Request headers a WebSocket handshake passes on to the sandbox.
+const WEBSOCKET_REQUEST: [&str; 6] = [
+    "sec-websocket-key",
+    "sec-websocket-version",
+    "sec-websocket-protocol",
+    "sec-websocket-extensions",
+    "origin",
+    "user-agent",
+];
+/// Answer headers passed back to the browser.
+const WEBSOCKET_RESPONSE: [&str; 3] = [
+    "sec-websocket-accept",
+    "sec-websocket-protocol",
+    "sec-websocket-extensions",
+];
+
+/// The handshake answer's status, the headers passed back, and any bytes
+/// that followed the head.
+type UpgradeAnswer = (u16, Vec<(String, String)>, Vec<u8>);
+
+/// Read the sandbox's handshake answer.
+async fn upgrade_answer(upstream: &mut tokio::net::TcpStream) -> Option<UpgradeAnswer> {
+    use tokio::io::AsyncReadExt;
+    let mut buf = Vec::with_capacity(1024);
+    let end = loop {
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i + 4;
+        }
+        if buf.len() >= MAX_UPGRADE_HEAD {
+            return None;
+        }
+        let mut chunk = [0u8; 1024];
+        let n = upstream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    };
+    let head = std::str::from_utf8(&buf[..end]).ok()?;
+    let mut lines = head.split("\r\n");
+    let status: u16 = lines.next()?.split(' ').nth(1)?.parse().ok()?;
+    let headers = lines
+        .filter_map(|l| l.split_once(':'))
+        .map(|(n, v)| (n.trim().to_ascii_lowercase(), v.trim().to_owned()))
+        .filter(|(n, _)| WEBSOCKET_RESPONSE.contains(&n.as_str()))
+        .collect();
+    Some((status, headers, buf[end..].to_vec()))
+}
+
+fn no_line_breaks(value: &str) -> bool {
+    !value.contains(['\r', '\n'])
+}
+
+/// A WebSocket upgrade: the same checks as any request, then a relay to
+/// the session's sandbox for at most [`MAX_WEBSOCKET`].
+async fn websocket<L: Locate>(
+    proxy: web::Data<Proxy<L>>,
+    req: HttpRequest,
+    payload: web::Payload,
+) -> HttpResponse {
+    use futures_util::StreamExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    if req.path().starts_with("/_shipsure/") {
+        return HttpResponse::NotFound().finish();
+    }
+    let Some(grant) =
+        preview_cookie(&req).and_then(|c| proxy.keys.verify(Kind::Cookie, c, now()).ok())
+    else {
+        return HttpResponse::Unauthorized().finish();
+    };
+    let addr = match proxy.address(&grant.session).await {
+        Ok(Some(addr)) => addr,
+        _ => return HttpResponse::ServiceUnavailable().finish(),
+    };
+    if !proxy.allowed(addr) {
+        tracing::error!(session_id = %grant.session, ip = %addr.ip, port = addr.port, "sandbox address outside the sandbox subnets refused");
+        return HttpResponse::BadGateway().finish();
+    }
+    let path = req.uri().path_and_query().map_or("/", |p| p.as_str());
+    if !no_line_breaks(path) {
+        return HttpResponse::BadRequest().finish();
+    }
+    let connect = tokio::net::TcpStream::connect((addr.ip, addr.port));
+    let Ok(Ok(mut upstream)) = tokio::time::timeout(Duration::from_secs(5), connect).await else {
+        return HttpResponse::ServiceUnavailable().finish();
+    };
+    let mut head = format!(
+        "GET {path} HTTP/1.1\r\nhost: {host}\r\nconnection: Upgrade\r\nupgrade: websocket\r\nx-forwarded-host: {host}\r\nx-forwarded-proto: https\r\n",
+        host = proxy.host
+    );
+    for name in WEBSOCKET_REQUEST {
+        if let Some(value) = req.headers().get(name).and_then(|v| v.to_str().ok())
+            && no_line_breaks(value)
+        {
+            head.push_str(&format!("{name}: {value}\r\n"));
+        }
+    }
+    // Never the preview cookie (TM-011).
+    if let Some(cookies) = other_cookies(&req)
+        && no_line_breaks(&cookies)
+    {
+        head.push_str(&format!("cookie: {cookies}\r\n"));
+    }
+    head.push_str("\r\n");
+    if upstream.write_all(head.as_bytes()).await.is_err() {
+        return HttpResponse::ServiceUnavailable().finish();
+    }
+    let answer = tokio::time::timeout(Duration::from_secs(10), upgrade_answer(&mut upstream)).await;
+    let Ok(Some((101, headers, early))) = answer else {
+        return HttpResponse::BadGateway().finish();
+    };
+    let (reader, mut writer) = upstream.into_split();
+    let deadline = tokio::time::Instant::now() + MAX_WEBSOCKET;
+    // Browser to sandbox.
+    let mut payload = payload;
+    actix_web::rt::spawn(async move {
+        let relay = async {
+            while let Some(Ok(chunk)) = payload.next().await {
+                if writer.write_all(&chunk).await.is_err() {
+                    break;
+                }
+            }
+            let _ = writer.shutdown().await;
+        };
+        let _ = tokio::time::timeout_at(deadline, relay).await;
+    });
+    // Sandbox to browser.
+    let first = futures_util::stream::iter(
+        (!early.is_empty()).then(|| Ok::<_, actix_web::Error>(web::Bytes::from(early))),
+    );
+    let rest = futures_util::stream::unfold(reader, move |mut reader| async move {
+        let mut buf = vec![0u8; 16 * 1024];
+        match tokio::time::timeout_at(deadline, reader.read(&mut buf)).await {
+            Ok(Ok(n)) if n > 0 => {
+                buf.truncate(n);
+                Some((Ok(web::Bytes::from(buf)), reader))
+            }
+            _ => None,
+        }
+    });
+    tracing::info!(session_id = %grant.session, "preview websocket opened");
+    let mut res = HttpResponse::SwitchingProtocols();
+    res.upgrade("websocket");
+    for (name, value) in headers {
+        res.append_header((name, value));
+    }
+    res.append_header((
+        "content-security-policy",
+        proxy.frame_ancestors().to_owned(),
+    ));
+    res.streaming(first.chain(rest))
+}
+
+/// Whether the request asks to upgrade to a WebSocket.
+fn is_websocket(ctx: &actix_web::guard::GuardContext<'_>) -> bool {
+    ctx.head()
+        .headers()
+        .get(header::UPGRADE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
+}
+
 /// The proxy's routes.
 pub fn configure<L: Locate>(cfg: &mut web::ServiceConfig) {
     cfg.app_data(web::PayloadConfig::new(MAX_REQUEST_BODY))
@@ -448,6 +620,12 @@ pub fn configure<L: Locate>(cfg: &mut web::ServiceConfig) {
             web::get().to(|| async { HttpResponse::Ok().json(serde_json_ok()) }),
         )
         .route("/_shipsure/enter", web::get().to(enter::<L>))
+        .route(
+            "/{tail:.*}",
+            web::get()
+                .guard(actix_web::guard::fn_guard(is_websocket))
+                .to(websocket::<L>),
+        )
         .default_service(web::route().to(forward::<L>));
 }
 
