@@ -274,7 +274,7 @@ async function previewText(page: Page): Promise<string> {
  * says what the frame showed and how the preview answered (status and path
  * only: an entry link's query carries a token).
  */
-async function expectPreviewTitle(page: Page, title: string) {
+async function expectPreviewTitle(page: Page, title: string, timeout = 5 * 60_000) {
   const answers: string[] = [];
   const record = (response: {
     url(): string;
@@ -298,14 +298,16 @@ async function expectPreviewTitle(page: Page, title: string) {
           ? ""
           : `frame text: ${JSON.stringify(await previewText(page))}; answers: ${answers.slice(-8).join(", ")}`;
       expect(seen, detail).toBe(title);
-    }).toPass({ timeout: 5 * 60_000, intervals: [5_000] });
+    }).toPass({ timeout, intervals: [5_000] });
   } finally {
     page.off("response", record);
   }
 }
 
-test("a tester builds in Swedish: preview, chat, a refused key and undo", async ({ page }) => {
-  test.setTimeout(45 * 60_000);
+test("a tester builds in Swedish: preview, undo, a refused key and a feature through chat", async ({
+  page,
+}) => {
+  test.setTimeout(60 * 60_000);
   const seed = required("E2E_SEED_SCRIPT");
   const outputs = required("E2E_OUTPUTS");
   await signIn(page, required("E2E_EMAIL"), required("E2E_PASSWORD"));
@@ -334,14 +336,9 @@ test("a tester builds in Swedish: preview, chat, a refused key and undo", async 
   await expectPreviewTitle(page, "App");
   expect(await accessibilityViolations(page), "builder page").toEqual([]);
 
-  // Chat.
+  // A key in chat is refused and not stored, so it never reaches the agent
+  // (built from parts so that secret scanners do not flag this file).
   const log = page.getByRole("log");
-  await page.getByLabel("Meddelande").fill("Gör rubriken blå");
-  await page.getByRole("button", { name: "Skicka" }).click();
-  await expect(log).toContainText("Du: Gör rubriken blå");
-
-  // A key in chat is refused and not stored (built from parts so that
-  // secret scanners do not flag this file).
   const key = ["gh", "p_", "Zq9xV2mK7pL4nR8sT1wY3bC6dF0gH5jA2eUk"].join("");
   await page.getByLabel("Meddelande").fill(`Här är min nyckel: ${key}`);
   await page.getByRole("button", { name: "Skicka" }).click();
@@ -350,7 +347,7 @@ test("a tester builds in Swedish: preview, chat, a refused key and undo", async 
   ).toBeVisible();
   await expect(log).not.toContainText(key);
   await page.reload();
-  await expect(page.getByRole("log")).toContainText("Du: Gör rubriken blå");
+  await expect(page.getByRole("log")).toContainText("Inga meddelanden än.");
   await expect(page.getByRole("log")).not.toContainText(key);
 
   // A seeded checkpoint changes the page title; the preview shows it.
@@ -368,6 +365,19 @@ test("a tester builds in Swedish: preview, chat, a refused key and undo", async 
   await expect(history).toContainText("Ångrade: Ändrade sidans titel", { timeout: 3 * 60_000 });
   await expectPreviewTitle(page, "App");
   await expect(history).toContainText("Ändrade sidans titel");
+
+  // M1.8: the tester asks for a change in plain Swedish. The agent changes
+  // the app through the model proxy, saves a checkpoint after the tests
+  // pass, answers, and the preview shows the change.
+  await page
+    .getByLabel("Meddelande")
+    .fill("Byt sidans titel till Butik Bergström. Ändra inget annat.");
+  await page.getByRole("button", { name: "Skicka" }).click();
+  await expect(page.getByRole("log")).toContainText("Du: Byt sidans titel till Butik Bergström");
+  await expect(page.getByRole("log")).toContainText("Assistenten:", { timeout: 20 * 60_000 });
+  await expect(history.getByRole("listitem")).toHaveCount(3, { timeout: 5 * 60_000 });
+  await expectPreviewTitle(page, "Butik Bergström", 10 * 60_000);
+  expect(await accessibilityViolations(page), "builder page after the agent's change").toEqual([]);
 
   await page.getByRole("button", { name: "Stoppa förhandsvisningen" }).click();
   await expect(page.getByRole("status")).toContainText("Byggaren är stoppad.", {
