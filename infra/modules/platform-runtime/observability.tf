@@ -13,12 +13,12 @@ locals {
 
   lb_dimension = { LoadBalancer = aws_lb.this.arn_suffix }
   tg_dimensions = merge(
-    { for k in ["api", "web"] : k => merge(local.lb_dimension, { TargetGroup = aws_lb_target_group.service[k].arn_suffix }) },
+    { for k in ["api", "web", "model-proxy"] : k => merge(local.lb_dimension, { TargetGroup = aws_lb_target_group.service[k].arn_suffix }) },
     { preview-proxy = { LoadBalancer = aws_lb.preview.arn_suffix, TargetGroup = aws_lb_target_group.preview.arn_suffix } },
   )
 
   alarms = merge(
-    { for k in ["api", "web", "preview-proxy"] : "${k}-5xx" => {
+    { for k in ["api", "web", "preview-proxy", "model-proxy"] : "${k}-5xx" => {
       description = "${k} answers with server errors (5xx)"
       namespace   = "AWS/ApplicationELB"
       metric      = "HTTPCode_Target_5XX_Count"
@@ -46,7 +46,7 @@ locals {
       runbook     = "slow-responses"
       evaluations = 1
     } },
-    { for k in ["api", "web", "preview-proxy"] : "${k}-unhealthy" => {
+    { for k in ["api", "web", "preview-proxy", "model-proxy"] : "${k}-unhealthy" => {
       description = "${k} has a target the load balancer considers unhealthy"
       namespace   = "AWS/ApplicationELB"
       metric      = "UnHealthyHostCount"
@@ -62,7 +62,7 @@ locals {
     } },
     # Without Container Insights (it costs per task), ECS reports CPU per
     # service only while tasks run: no samples means nothing is running.
-    { for k in ["api", "web", "worker", "egress-proxy", "preview-proxy"] : "${k}-not-running" => {
+    { for k in ["api", "web", "worker", "egress-proxy", "preview-proxy", "model-proxy"] : "${k}-not-running" => {
       description = "${k} has no running task"
       namespace   = "AWS/ECS"
       metric      = "CPUUtilization"
@@ -106,6 +106,38 @@ locals {
         evaluations = 1
       }
     },
+    {
+      # The hard monthly cap (decision 0033): warn at 80 %. The model proxy
+      # logs the platform's spend this month on every budget check.
+      "model-spend-80-percent" = {
+        description = "model spend this month passed 80 % of the platform cap"
+        namespace   = local.metric_ns
+        metric      = "ModelPlatformSpendMicroUsd"
+        dimensions  = {}
+        statistic   = "Maximum"
+        extended    = null
+        period      = 300
+        threshold   = local.model_cap_micro * 0.8
+        comparison  = "GreaterThanOrEqualToThreshold"
+        missing     = "notBreaching"
+        runbook     = "model-spend"
+        evaluations = 1
+      }
+      "model-bedrock-errors" = {
+        description = "Bedrock answered the model proxy with server errors"
+        namespace   = "AWS/Bedrock"
+        metric      = "InvocationServerErrors"
+        dimensions  = { ModelId = var.agent_model }
+        statistic   = "Sum"
+        extended    = null
+        period      = 300
+        threshold   = 3
+        comparison  = "GreaterThanOrEqualToThreshold"
+        missing     = "notBreaching"
+        runbook     = "model-errors"
+        evaluations = 1
+      }
+    },
     { for k in local.error_log_services : "${k}-errors" => {
       description = "${k} logged an ERROR line"
       namespace   = local.metric_ns
@@ -124,7 +156,7 @@ locals {
 
   # The Rust services log JSON with "level"; the collector logs JSON with a
   # lower-case level. The Next.js server's output is not structured yet.
-  error_log_services = toset(["api", "worker", "egress-proxy", "preview-proxy"])
+  error_log_services = toset(["api", "worker", "egress-proxy", "preview-proxy", "model-proxy"])
 }
 
 resource "aws_cloudwatch_log_metric_filter" "errors" {
@@ -142,6 +174,23 @@ resource "aws_cloudwatch_log_metric_filter" "errors" {
     value         = "1"
     default_value = "0"
     unit          = "Count"
+  }
+}
+
+locals {
+  model_cap_micro = tonumber(var.model_budgets.platform_usd) * 1000000
+}
+
+resource "aws_cloudwatch_log_metric_filter" "model_spend" {
+  name           = "${local.prefix}-model-spend"
+  log_group_name = aws_cloudwatch_log_group.service["model-proxy"].name
+  pattern        = "{ $.platform_spend_usd_micro = * }"
+
+  metric_transformation {
+    name      = "ModelPlatformSpendMicroUsd"
+    namespace = local.metric_ns
+    value     = "$.platform_spend_usd_micro"
+    unit      = "None"
   }
 }
 
@@ -167,7 +216,7 @@ resource "aws_cloudwatch_metric_alarm" "this" {
 
   # Created after the services and destroyed before them, so starting and
   # tearing down an environment does not fire "not running".
-  depends_on = [aws_cloudwatch_log_metric_filter.errors, aws_ecs_service.this, aws_ecs_service.proxy]
+  depends_on = [aws_cloudwatch_log_metric_filter.errors, aws_cloudwatch_log_metric_filter.model_spend, aws_ecs_service.this, aws_ecs_service.proxy]
 }
 
 resource "aws_cloudwatch_dashboard" "this" {
@@ -188,7 +237,7 @@ resource "aws_cloudwatch_dashboard" "this" {
           region = local.region
           stat   = "Sum"
           period = 60
-          metrics = [for k in ["api", "web", "preview-proxy"] : concat(
+          metrics = [for k in ["api", "web", "preview-proxy", "model-proxy"] : concat(
             ["AWS/ApplicationELB", "RequestCount"],
             flatten([for n, v in local.tg_dimensions[k] : [n, v]]),
             [{ label = k }]
@@ -202,7 +251,7 @@ resource "aws_cloudwatch_dashboard" "this" {
           region = local.region
           stat   = "Sum"
           period = 60
-          metrics = [for k in ["api", "web", "preview-proxy"] : concat(
+          metrics = [for k in ["api", "web", "preview-proxy", "model-proxy"] : concat(
             ["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count"],
             flatten([for n, v in local.tg_dimensions[k] : [n, v]]),
             [{ label = k }]
@@ -216,7 +265,7 @@ resource "aws_cloudwatch_dashboard" "this" {
           region = local.region
           stat   = "p95"
           period = 60
-          metrics = [for k in ["api", "web", "preview-proxy"] : concat(
+          metrics = [for k in ["api", "web", "preview-proxy", "model-proxy"] : concat(
             ["AWS/ApplicationELB", "TargetResponseTime"],
             flatten([for n, v in local.tg_dimensions[k] : [n, v]]),
             [{ label = k }]
@@ -247,11 +296,20 @@ resource "aws_cloudwatch_dashboard" "this" {
         }
       },
       {
+        type = "log", x = 0, y = 28, width = 24, height = 6
+        properties = {
+          title  = "Model calls: tokens, cost, refusals (decision 0045)"
+          region = local.region
+          query  = "SOURCE '${aws_cloudwatch_log_group.service["model-proxy"].name}' | fields @timestamp, message, session_id, workspace_id, input_tokens, output_tokens, cost_usd_micro, limit, platform_spend_usd_micro | filter message like /model/ | sort @timestamp desc | limit 50"
+          view   = "table"
+        }
+      },
+      {
         type = "log", x = 0, y = 22, width = 24, height = 6
         properties = {
           title  = "Recent ERROR lines"
           region = local.region
-          query  = "SOURCE '${aws_cloudwatch_log_group.service["api"].name}' | SOURCE '${aws_cloudwatch_log_group.service["worker"].name}' | SOURCE '${aws_cloudwatch_log_group.service["egress-proxy"].name}' | SOURCE '${aws_cloudwatch_log_group.service["preview-proxy"].name}' | fields @timestamp, @logStream, message | filter level = 'ERROR' or level = 'error' | sort @timestamp desc | limit 50"
+          query  = "SOURCE '${aws_cloudwatch_log_group.service["api"].name}' | SOURCE '${aws_cloudwatch_log_group.service["worker"].name}' | SOURCE '${aws_cloudwatch_log_group.service["egress-proxy"].name}' | SOURCE '${aws_cloudwatch_log_group.service["preview-proxy"].name}' | SOURCE '${aws_cloudwatch_log_group.service["model-proxy"].name}' | fields @timestamp, @logStream, message | filter level = 'ERROR' or level = 'error' | sort @timestamp desc | limit 50"
           view   = "table"
         }
       },

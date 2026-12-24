@@ -31,7 +31,8 @@ locals {
   preview_origin         = "https://${aws_cloudfront_distribution.preview.domain_name}"
   # Allow-list v1 (decision 0041). Exact names, or ".suffix" for a domain
   # and its subdomains. DNS Firewall answers for the same names.
-  egress_allow_hosts = ["github.com", "codeload.github.com", "index.crates.io", "static.crates.io", "registry.npmjs.org"]
+  # The model proxy's host joins it (decision 0045 §2).
+  egress_allow_hosts = ["github.com", "codeload.github.com", "index.crates.io", "static.crates.io", "registry.npmjs.org", local.model_host]
   # Preview ports the proxy accepts: Next.js and Vite development servers.
   preview_ports = { server = 3000, static = 5173 }
 }
@@ -439,6 +440,7 @@ resource "aws_ecs_task_definition" "sandbox" {
       { name = "HTTPS_PROXY", value = local.egress_proxy_url },
       { name = "https_proxy", value = local.egress_proxy_url },
       { name = "PREVIEW_ORIGIN", value = local.preview_origin },
+      { name = "MODEL_PROXY_URL", value = "https://${local.model_host}" },
     ]
     logConfiguration = {
       logDriver = "awslogs"

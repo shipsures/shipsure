@@ -253,8 +253,15 @@ impl<M: Models> Proxy<M> {
                 return Err(Box::new(unavailable()));
             }
         };
-        self.metrics
-            .platform_spend(u64::try_from(spend.platform.max(0)).unwrap_or(0));
+        let platform = u64::try_from(spend.platform.max(0)).unwrap_or(0);
+        self.metrics.platform_spend(platform);
+        // The 80 % alarm reads this field through a log metric filter
+        // (alarms on OTLP metrics are not documented by AWS; decision 0031).
+        tracing::info!(
+            platform_spend_usd_micro = platform,
+            platform_cap_usd_micro = self.settings.budgets.platform,
+            "model budget checked"
+        );
         match self.settings.budgets.exceeded(spend, worst_case) {
             None => Ok(()),
             Some(limit) => {

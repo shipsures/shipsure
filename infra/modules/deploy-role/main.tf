@@ -30,6 +30,8 @@ locals {
   boundary_name     = "shipsure-${var.environment}-runtime-boundary"
   boundary_arn      = "arn:${local.partition}:iam::${local.account}:policy/${local.boundary_name}"
   deploy_role_name  = "shipsure-ci-deploy-${var.environment}"
+  # The models of decision 0033, as the runtime module's `models` (0045).
+  allowed_models = ["qwen.qwen3-coder-480b-a35b-v1:0", "mistral.devstral-2-123b", "deepseek.v3.2"]
 }
 
 # --- Boundary for runtime roles (ECS tasks and task execution) -------------
@@ -171,6 +173,15 @@ data "aws_iam_policy_document" "runtime_boundary" {
       variable = "iam:PassedToService"
       values   = ["ecs-tasks.amazonaws.com"]
     }
+  }
+
+  # The model proxy calls the allowed models in this region and nothing
+  # else (decision 0045 §1). The deploy checks with the policy simulator
+  # that another model or region is denied.
+  statement {
+    sid       = "CallTheAllowedModels"
+    actions   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+    resources = [for m in local.allowed_models : "arn:${local.partition}:bedrock:${local.region}::foundation-model/${m}"]
   }
 
   statement {

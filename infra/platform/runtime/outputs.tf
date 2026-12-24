@@ -47,3 +47,13 @@ output "sandbox_check" {
   description = "The deploy's sandbox check: task definition, cluster and network (decision 0041)."
   value       = module.runtime.sandbox_check
 }
+
+output "model_url" {
+  description = "The model proxy's own address (decision 0045)."
+  value       = module.runtime.model_url
+}
+
+output "models" {
+  description = "Allowed models with prices, and the agent's model (decision 0045)."
+  value       = module.runtime.models
+}

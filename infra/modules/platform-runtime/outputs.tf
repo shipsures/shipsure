@@ -50,3 +50,16 @@ output "sandbox_check" {
     security_groups = [aws_security_group.sandbox.id]
   }
 }
+
+output "model_url" {
+  description = "The model proxy's own address (decision 0045)."
+  value       = "https://${local.model_host}"
+}
+
+output "models" {
+  description = "The models the model proxy may call, with their prices, and the agent's model (decision 0045)."
+  value = {
+    allowed = var.models
+    agent   = var.agent_model
+  }
+}

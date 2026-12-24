@@ -19,6 +19,8 @@ variable "images" {
     egress_proxy  = string
     preview_proxy = string
     sandbox       = string
+    # Decision 0045.
+    model_proxy = string
   })
 
   validation {
@@ -64,4 +66,46 @@ variable "github_repository" {
   description = "Repository whose docs/runbooks the alarms link to (public, decision 0016)."
   type        = string
   default     = "shipsures/shipsure"
+}
+
+# --- The model proxy (decision 0045) -----------------------------------------
+# Prices are standard on-demand prices in eu-north-1, USD per million tokens
+# (AWS Price List API, 2026-12-24); the deploy checks them against the API.
+
+variable "models" {
+  description = "Models the model proxy may call, by Bedrock model id, with their prices."
+  type = map(object({
+    input_usd_per_million  = string
+    output_usd_per_million = string
+  }))
+  default = {
+    "qwen.qwen3-coder-480b-a35b-v1:0" = { input_usd_per_million = "0.45", output_usd_per_million = "1.80" }
+    "mistral.devstral-2-123b"         = { input_usd_per_million = "0.48", output_usd_per_million = "2.40" }
+    "deepseek.v3.2"                   = { input_usd_per_million = "0.74", output_usd_per_million = "2.22" }
+  }
+}
+
+variable "agent_model" {
+  description = "The model the alias `agent` maps to (M1.9 chooses it in its own note)."
+  type        = string
+  default     = "qwen.qwen3-coder-480b-a35b-v1:0"
+
+  validation {
+    condition     = contains(["qwen.qwen3-coder-480b-a35b-v1:0", "mistral.devstral-2-123b", "deepseek.v3.2"], var.agent_model)
+    error_message = "The agent model must be one of the allowed models."
+  }
+}
+
+variable "model_budgets" {
+  description = "Spend limits in USD (decision 0045 §6). The platform limit is the hard monthly cap (decision 0033)."
+  type = object({
+    session_usd   = string
+    workspace_usd = string
+    platform_usd  = string
+  })
+  default = {
+    session_usd   = "1.00"
+    workspace_usd = "2.00"
+    platform_usd  = "5.00"
+  }
 }

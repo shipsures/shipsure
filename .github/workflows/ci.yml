@@ -195,6 +195,7 @@ jobs:
           docker build --target collector -t shipsure-collector:ci .
           docker build --target egress-proxy -t shipsure-egress-proxy:ci .
           docker build --target preview-proxy -t shipsure-preview-proxy:ci .
+          docker build --target model-proxy -t shipsure-model-proxy:ci .
           docker build --target sandbox -t shipsure-sandbox:ci .
       - name: Fetch vulnerability database
         run: |
@@ -207,7 +208,7 @@ jobs:
           exit 1
       - name: SBOM and scan
         run: |
-          for service in api worker web collector egress-proxy preview-proxy sandbox; do
+          for service in api worker web collector egress-proxy preview-proxy model-proxy sandbox; do
             syft scan "docker:shipsure-${service}:ci" -q -o "spdx-json=${RUNNER_TEMP}/${service}.spdx.json"
             grype "sbom:${RUNNER_TEMP}/${service}.spdx.json" --fail-on high -o table
           done
@@ -235,6 +236,12 @@ jobs:
           pnpm --filter @shipsure/web typecheck
           pnpm --filter @shipsure/web test --coverage
           pnpm --filter @shipsure/web build
+      - name: Agent runner (lint with zero warnings, type check, tests, build)
+        run: |
+          pnpm --filter @shipsure/agent-runner lint
+          pnpm --filter @shipsure/agent-runner typecheck
+          pnpm --filter @shipsure/agent-runner test --coverage
+          pnpm --filter @shipsure/agent-runner build
       - name: Dependency advisories (npm and Cargo lockfiles)
         run: osv-scanner scan source --recursive .
 

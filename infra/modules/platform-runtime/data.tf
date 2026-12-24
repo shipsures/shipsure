@@ -19,9 +19,16 @@ resource "random_password" "preview_key" {
   special = false
 }
 
+# Signs sandboxes' model-proxy credentials: the worker issues them, the
+# model proxy and the worker check them (decision 0045 §3).
+resource "random_password" "model_key" {
+  length  = 64
+  special = false
+}
+
 resource "aws_secretsmanager_secret" "this" {
   #checkov:skip=CKV2_AWS_57:Rotation for temporary environments is replaced by a new password on every run (the runtime is destroyed after each run)
-  for_each = toset(["db-master", "db-app", "cognito-client", "preview-key"])
+  for_each = toset(["db-master", "db-app", "cognito-client", "preview-key", "model-key"])
 
   name                    = "${local.prefix}-${each.key}"
   kms_key_id              = var.base.kms_key_arn
@@ -34,6 +41,7 @@ resource "aws_secretsmanager_secret_version" "this" {
     db-app         = random_password.db["app"].result
     cognito-client = aws_cognito_user_pool_client.web.client_secret
     preview-key    = random_password.preview_key.result
+    model-key      = random_password.model_key.result
   }
 
   secret_id     = aws_secretsmanager_secret.this[each.key].id

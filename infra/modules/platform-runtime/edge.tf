@@ -14,11 +14,14 @@ resource "aws_lb" "this" {
   security_groups            = [aws_security_group.alb.id]
   subnets                    = local.private_subnets
   drop_invalid_header_fields = true
-  idle_timeout               = 30
+  # As long as CloudFront waits for an origin (60 seconds): model answers
+  # stream, but the first event can take a while (decision 0045).
+  idle_timeout = 60
 }
 
 resource "aws_lb_target_group" "service" {
-  for_each = { web = 3000, api = 8080 }
+  # The worker's target is its internal port (git tokens, decision 0045 §3).
+  for_each = { web = 3000, api = 8080, model-proxy = 8080, worker = 8081 }
 
   #checkov:skip=CKV_AWS_378:HTTP from the internal load balancer to tasks in private subnets until the domain exists (decision 0026)
   name                 = "${local.prefix}-${each.key}"
@@ -63,6 +66,66 @@ resource "aws_lb_listener_rule" "api" {
   condition {
     path_pattern {
       values = ["/v1/*"]
+    }
+  }
+}
+
+# The model proxy's own CloudFront address (decision 0045 §2): requests for
+# that host go to the model proxy, and only those. Before the API's `/v1/*`
+# rule, since the model proxy's routes are under `/v1` too.
+resource "aws_lb_listener_rule" "model_proxy" {
+  listener_arn = aws_lb_listener.http.arn
+  priority     = 5
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.service["model-proxy"].arn
+  }
+
+  condition {
+    host_header {
+      values = [aws_cloudfront_distribution.model.domain_name]
+    }
+  }
+}
+
+# The worker's internal listener: only the model proxy's security group may
+# reach it, and CloudFront's VPC origin uses port 80 only (decision 0045 §3).
+resource "aws_lb_listener" "internal" {
+  #checkov:skip=CKV_AWS_2:Internal listener inside the VPC, reached only by the model proxy's security group (decision 0045)
+  #checkov:skip=CKV_AWS_103:Same: no TLS on an internal listener until the domain exists (decision 0026)
+  #checkov:skip=CKV2_AWS_20:Same
+  load_balancer_arn = aws_lb.this.arn
+  port              = 8081
+  protocol          = "HTTP"
+
+  default_action {
+    type = "fixed-response"
+    fixed_response {
+      content_type = "text/plain"
+      status_code  = "404"
+    }
+  }
+}
+
+resource "aws_lb_listener_rule" "git_tokens" {
+  listener_arn = aws_lb_listener.internal.arn
+  priority     = 10
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.service["worker"].arn
+  }
+
+  condition {
+    path_pattern {
+      values = ["/internal/git-token"]
+    }
+  }
+
+  condition {
+    http_request_method {
+      values = ["POST"]
     }
   }
 }
@@ -222,6 +285,59 @@ resource "aws_cloudfront_distribution" "this" {
   }
 }
 
+# The model proxy's distribution (decision 0045 §2): its own cloudfront.net
+# name, through the same VPC origin and web ACL. Sandboxes reach it through
+# the egress proxy; every route needs a session credential.
+resource "aws_cloudfront_distribution" "model" {
+  #checkov:skip=CKV_AWS_305:An API; there is no root object
+  #checkov:skip=CKV_AWS_68:The web ACL is on the ALB, the only origin, because the account cannot create the CloudFront-scoped one in us-east-1 (decision 0030)
+  #checkov:skip=CKV_AWS_86:Access logs wait for production (Phase 4, decision 0031); the model proxy logs every call
+  #checkov:skip=CKV_AWS_174:The default cloudfront.net certificate is used until the domain exists; it cannot set a minimum protocol version (decision 0026)
+  #checkov:skip=CKV_AWS_310:No origin failover for a temporary environment with one origin
+  #checkov:skip=CKV_AWS_374:No geo restriction: sandboxes reach it from the region's egress address
+  #checkov:skip=CKV2_AWS_32:An API reached by sandboxes, not browsers
+  #checkov:skip=CKV2_AWS_42:Custom certificate waits for the domain (decision 0026)
+  #checkov:skip=CKV2_AWS_46:The origin is a load balancer, not S3
+  #checkov:skip=CKV2_AWS_47:The AWS managed rule groups are attached; Log4j rules are inside AWSManagedRulesKnownBadInputsRuleSet
+  enabled         = true
+  comment         = "Shipsure ${var.environment} model proxy"
+  http_version    = "http2"
+  is_ipv6_enabled = true
+  price_class     = "PriceClass_100"
+
+  origin {
+    origin_id   = "alb"
+    domain_name = aws_lb.this.dns_name
+    vpc_origin_config {
+      vpc_origin_id            = aws_cloudfront_vpc_origin.alb.id
+      origin_read_timeout      = 60
+      origin_keepalive_timeout = 60
+    }
+  }
+
+  default_cache_behavior {
+    target_origin_id         = "alb"
+    viewer_protocol_policy   = "https-only"
+    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods           = ["GET", "HEAD"]
+    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer.id
+    # Streamed answers pass through as they come.
+    compress = false
+  }
+
+  restrictions {
+    geo_restriction {
+      restriction_type = "none"
+    }
+  }
+
+  viewer_certificate {
+    cloudfront_default_certificate = true
+  }
+}
+
 locals {
   public_origin = "https://${aws_cloudfront_distribution.this.domain_name}"
+  model_host    = aws_cloudfront_distribution.model.domain_name
 }

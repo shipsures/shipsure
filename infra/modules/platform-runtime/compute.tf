@@ -12,7 +12,7 @@ locals {
   partition    = data.aws_partition.current.partition
   role_path    = "/shipsure-runtime/${var.environment}/"
   boundary_arn = "arn:${local.partition}:iam::${local.account}:policy/shipsure-${var.environment}-runtime-boundary"
-  log_groups   = toset(["api", "worker", "web", "migrate", "github-check", "egress-proxy", "preview-proxy", "sandbox", "sandbox-check"])
+  log_groups   = toset(["api", "worker", "web", "migrate", "github-check", "egress-proxy", "preview-proxy", "model-proxy", "sandbox", "sandbox-check"])
   secret_arns  = { for k, s in aws_secretsmanager_secret.this : k => s.arn }
   db_host      = aws_db_instance.this.address
   common_db_env = [
@@ -99,7 +99,7 @@ resource "aws_iam_role_policy" "execution" {
 }
 
 resource "aws_iam_role" "task" {
-  for_each = toset(["api", "worker", "web"])
+  for_each = toset(["api", "worker", "web", "model-proxy"])
 
   name                 = "${local.prefix}-${each.key}"
   path                 = local.role_path
@@ -168,6 +168,24 @@ resource "aws_iam_role_policy" "worker_github" {
   name   = "github-app-key"
   role   = aws_iam_role.task["worker"].id
   policy = data.aws_iam_policy_document.worker_github[0].json
+}
+
+# The model proxy alone calls models: Converse and ConverseStream on the
+# allowed foundation models in this region, nothing else (decision 0045 §1).
+# The runtime boundary allows the same models only; the deploy checks with
+# the IAM policy simulator that another model or region is denied.
+data "aws_iam_policy_document" "model_proxy" {
+  statement {
+    sid       = "CallTheAllowedModels"
+    actions   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+    resources = [for m in keys(var.models) : "arn:${local.partition}:bedrock:${local.region}::foundation-model/${m}"]
+  }
+}
+
+resource "aws_iam_role_policy" "model_proxy" {
+  name   = "allowed-models"
+  role   = aws_iam_role.task["model-proxy"].id
+  policy = data.aws_iam_policy_document.model_proxy.json
 }
 
 resource "aws_iam_role_policy" "api" {
@@ -251,9 +269,10 @@ locals {
     })
 
     worker = merge(local.hardening, {
-      name      = "worker"
-      image     = var.images.worker
-      essential = true
+      name         = "worker"
+      image        = var.images.worker
+      essential    = true
+      portMappings = [{ containerPort = 8081, protocol = "tcp" }]
       environment = concat(local.common_db_env, [
         { name = "DB_USER", value = "shipsure_app" },
         { name = "QUEUE_URL", value = var.base.queue_url },
@@ -268,8 +287,40 @@ locals {
         { name = "SANDBOX_SUBNETS", value = join(",", local.sandbox_subnets) },
         { name = "SANDBOX_SECURITY_GROUP", value = aws_security_group.sandbox.id },
       ], local.otel_env)
-      secrets     = [{ name = "DB_PASSWORD", valueFrom = local.secret_arns["db-app"] }]
+      secrets = [
+        { name = "DB_PASSWORD", valueFrom = local.secret_arns["db-app"] },
+        # Signs sandboxes' model-proxy credentials (decision 0045 §3).
+        { name = "MODEL_KEY", valueFrom = local.secret_arns["model-key"] },
+      ]
       healthCheck = { command = ["/usr/local/bin/shipsure-worker", "healthcheck"], interval = 30, timeout = 5, retries = 3, startPeriod = 10 }
+    })
+
+    model-proxy = merge(local.hardening, {
+      name         = "model-proxy"
+      image        = var.images.model_proxy
+      essential    = true
+      portMappings = [{ containerPort = 8080, protocol = "tcp" }]
+      environment = concat(local.common_db_env, [
+        { name = "BIND_ADDR", value = "0.0.0.0:8080" },
+        { name = "DB_USER", value = "shipsure_app" },
+        { name = "AWS_REGION", value = local.region },
+        { name = "MODEL_PROXY_HOST", value = local.model_host },
+        { name = "MODEL_ID", value = var.agent_model },
+        { name = "ALLOWED_MODELS", value = join(",", keys(var.models)) },
+        { name = "MODEL_PRICE_INPUT_USD", value = var.models[var.agent_model].input_usd_per_million },
+        { name = "MODEL_PRICE_OUTPUT_USD", value = var.models[var.agent_model].output_usd_per_million },
+        { name = "BUDGET_SESSION_USD", value = var.model_budgets.session_usd },
+        { name = "BUDGET_WORKSPACE_USD", value = var.model_budgets.workspace_usd },
+        { name = "BUDGET_PLATFORM_USD", value = var.model_budgets.platform_usd },
+        { name = "MAX_OUTPUT_TOKENS", value = "8192" },
+        { name = "MAX_INPUT_TEXT_BYTES", value = "409600" },
+        { name = "WORKER_GIT_TOKEN_URL", value = "http://${aws_lb.this.dns_name}:8081/internal/git-token" },
+      ], local.otel_env)
+      secrets = [
+        { name = "DB_PASSWORD", valueFrom = local.secret_arns["db-app"] },
+        { name = "MODEL_KEY", valueFrom = local.secret_arns["model-key"] },
+      ]
+      healthCheck = { command = ["/usr/local/bin/shipsure-model-proxy", "healthcheck"], interval = 30, timeout = 5, retries = 3, startPeriod = 10 }
     })
 
     migrate = merge(local.hardening, {
@@ -316,10 +367,10 @@ locals {
     })
   }
 
-  task_role = { api = "api", worker = "worker", migrate = "worker", github-check = "worker", web = "web" }
+  task_role = { api = "api", worker = "worker", migrate = "worker", github-check = "worker", web = "web", model-proxy = "model-proxy" }
   # Long-running services get the collector sidecar; the one-off migration
   # task does not.
-  with_collector = toset(["api", "worker", "web"])
+  with_collector = toset(["api", "worker", "web", "model-proxy"])
 }
 
 resource "aws_ecs_task_definition" "this" {
@@ -357,9 +408,11 @@ resource "aws_ecs_task_definition" "this" {
 
 locals {
   services = {
-    api    = { port = 8080, target_group = aws_lb_target_group.service["api"].arn }
-    web    = { port = 3000, target_group = aws_lb_target_group.service["web"].arn }
-    worker = { port = 0, target_group = "" }
+    api = { port = 8080, target_group = aws_lb_target_group.service["api"].arn }
+    web = { port = 3000, target_group = aws_lb_target_group.service["web"].arn }
+    # The worker's internal port answers git tokens (decision 0045 §3).
+    worker      = { port = 8081, target_group = aws_lb_target_group.service["worker"].arn }
+    model-proxy = { port = 8080, target_group = aws_lb_target_group.service["model-proxy"].arn }
   }
 }
 
@@ -396,5 +449,5 @@ resource "aws_ecs_service" "this" {
     }
   }
 
-  depends_on = [aws_lb_listener.http, aws_lb_listener_rule.api, aws_vpc_endpoint.interface, aws_route.private_egress]
+  depends_on = [aws_lb_listener.http, aws_lb_listener_rule.api, aws_lb_listener_rule.model_proxy, aws_lb_listener.internal, aws_lb_listener_rule.git_tokens, aws_vpc_endpoint.interface, aws_route.private_egress]
 }

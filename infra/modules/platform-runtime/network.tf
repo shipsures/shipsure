@@ -78,9 +78,15 @@ resource "aws_security_group" "worker" {
   vpc_id      = data.aws_vpc.this.id
 }
 
+resource "aws_security_group" "model_proxy" {
+  name        = "${local.prefix}-model-proxy"
+  description = "model proxy tasks (decision 0045)"
+  vpc_id      = data.aws_vpc.this.id
+}
+
 resource "aws_security_group" "db" {
   name        = "${local.prefix}-db"
-  description = "PostgreSQL: only from the api and worker tasks"
+  description = "PostgreSQL: only from the api, worker and model proxy tasks"
   vpc_id      = data.aws_vpc.this.id
 }
 
@@ -92,9 +98,15 @@ resource "aws_security_group" "endpoints" {
 
 locals {
   task_sgs = {
-    web    = aws_security_group.web.id
-    api    = aws_security_group.api.id
-    worker = aws_security_group.worker.id
+    web         = aws_security_group.web.id
+    api         = aws_security_group.api.id
+    worker      = aws_security_group.worker.id
+    model-proxy = aws_security_group.model_proxy.id
+  }
+  db_clients = {
+    api         = aws_security_group.api.id
+    worker      = aws_security_group.worker.id
+    model-proxy = aws_security_group.model_proxy.id
   }
 }
 
@@ -119,7 +131,13 @@ resource "aws_vpc_security_group_ingress_rule" "alb_from_web" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "alb_to_targets" {
-  for_each = { web = { sg = aws_security_group.web.id, port = 3000 }, api = { sg = aws_security_group.api.id, port = 8080 } }
+  for_each = {
+    web         = { sg = aws_security_group.web.id, port = 3000 }
+    api         = { sg = aws_security_group.api.id, port = 8080 }
+    model-proxy = { sg = aws_security_group.model_proxy.id, port = 8080 }
+    # The internal listener: the worker's git-token route (decision 0045 §3).
+    worker = { sg = aws_security_group.worker.id, port = 8081 }
+  }
 
   security_group_id            = aws_security_group.alb.id
   description                  = "to ${each.key} tasks"
@@ -147,6 +165,46 @@ resource "aws_vpc_security_group_ingress_rule" "api_from_alb" {
   referenced_security_group_id = aws_security_group.alb.id
 }
 
+resource "aws_vpc_security_group_ingress_rule" "model_proxy_from_alb" {
+  security_group_id            = aws_security_group.model_proxy.id
+  description                  = "from the load balancer"
+  ip_protocol                  = "tcp"
+  from_port                    = 8080
+  to_port                      = 8080
+  referenced_security_group_id = aws_security_group.alb.id
+}
+
+# The model proxy asks the worker for sandboxes' git tokens through the load
+# balancer's internal listener, which CloudFront never reaches (its VPC
+# origin uses port 80 only) and only the model proxy may (decision 0045 §3).
+resource "aws_vpc_security_group_ingress_rule" "alb_internal_from_model_proxy" {
+  #checkov:skip=CKV_AWS_260:Source is the model proxy's security group, not 0.0.0.0/0
+  security_group_id            = aws_security_group.alb.id
+  description                  = "model proxy to the worker's internal listener"
+  ip_protocol                  = "tcp"
+  from_port                    = 8081
+  to_port                      = 8081
+  referenced_security_group_id = aws_security_group.model_proxy.id
+}
+
+resource "aws_vpc_security_group_egress_rule" "model_proxy_to_alb_internal" {
+  security_group_id            = aws_security_group.model_proxy.id
+  description                  = "the worker's internal listener"
+  ip_protocol                  = "tcp"
+  from_port                    = 8081
+  to_port                      = 8081
+  referenced_security_group_id = aws_security_group.alb.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "worker_from_alb" {
+  security_group_id            = aws_security_group.worker.id
+  description                  = "the internal listener (git tokens) and its health checks"
+  ip_protocol                  = "tcp"
+  from_port                    = 8081
+  to_port                      = 8081
+  referenced_security_group_id = aws_security_group.alb.id
+}
+
 resource "aws_vpc_security_group_egress_rule" "web_to_alb" {
   security_group_id            = aws_security_group.web.id
   description                  = "server-side API calls through the load balancer"
@@ -168,7 +226,7 @@ resource "aws_vpc_security_group_egress_rule" "tasks_https" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "tasks_to_db" {
-  for_each = { api = aws_security_group.api.id, worker = aws_security_group.worker.id }
+  for_each = local.db_clients
 
   security_group_id            = each.value
   description                  = "PostgreSQL"
@@ -179,7 +237,7 @@ resource "aws_vpc_security_group_egress_rule" "tasks_to_db" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "db_from_tasks" {
-  for_each = { api = aws_security_group.api.id, worker = aws_security_group.worker.id }
+  for_each = local.db_clients
 
   security_group_id            = aws_security_group.db.id
   description                  = "from ${each.key} tasks"
@@ -203,7 +261,7 @@ resource "aws_vpc_security_group_ingress_rule" "endpoints_from_tasks" {
 # --- Interface endpoints (one AZ to save cost, decision 0025) ---------------
 
 resource "aws_vpc_endpoint" "interface" {
-  for_each = toset(["ecr.api", "ecr.dkr", "logs", "secretsmanager", "sqs", "xray", "monitoring"])
+  for_each = toset(["ecr.api", "ecr.dkr", "logs", "secretsmanager", "sqs", "xray", "monitoring", "bedrock-runtime"])
 
   vpc_id              = data.aws_vpc.this.id
   service_name        = "com.amazonaws.${local.region}.${each.key}"
