@@ -1,0 +1,28 @@
+{
+  "name": "@shipsure/agent-runner",
+  "private": true,
+  "type": "module",
+  "description": "The coding agent inside a builder sandbox (decision 0044). Runs only in sandboxes.",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@ai-sdk/amazon-bedrock": "5.0.166",
+    "ai": "7.1.13",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@types/node": "26.6.12",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "9.39.5",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2"
+  }
+}

@@ -30,6 +30,7 @@ Checked on the npm registry on 2026-12-24:
 ## Decision
 
 1. **`apps/agent-runner` uses the AI SDK** (`ai` and `@ai-sdk/amazon-bedrock`), pinned to exact versions, with Zod for tool inputs. Updates come through Dependabot with its cooldown, like every other dependency.
+   - The first pins are the newest releases at least seven days old (Dependabot's cooldown): `ai` 7.1.13 and `@ai-sdk/amazon-bedrock` 5.0.166, both from 2026-12-17. pnpm's release-age check refused 7.1.20, which was a day old, and no exception was added.
 2. **The model is reached only through the model proxy.**
    - The Bedrock provider's `baseURL` points at the model proxy, and its `apiKey` is the session's proxy credential.
    - The model id the runner sends is the alias `agent`. The proxy maps it to the configured model (0045). The runner never names a model, a region or a cloud.
