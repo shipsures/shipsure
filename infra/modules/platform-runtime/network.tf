@@ -180,7 +180,7 @@ resource "aws_vpc_security_group_ingress_rule" "model_proxy_from_alb" {
 resource "aws_vpc_security_group_ingress_rule" "alb_internal_from_model_proxy" {
   #checkov:skip=CKV_AWS_260:Source is the model proxy's security group, not 0.0.0.0/0
   security_group_id            = aws_security_group.alb.id
-  description                  = "model proxy to the worker's internal listener"
+  description                  = "model proxy to the worker internal listener (git tokens)"
   ip_protocol                  = "tcp"
   from_port                    = 8081
   to_port                      = 8081
@@ -189,7 +189,7 @@ resource "aws_vpc_security_group_ingress_rule" "alb_internal_from_model_proxy" {
 
 resource "aws_vpc_security_group_egress_rule" "model_proxy_to_alb_internal" {
   security_group_id            = aws_security_group.model_proxy.id
-  description                  = "the worker's internal listener"
+  description                  = "the worker internal listener (git tokens)"
   ip_protocol                  = "tcp"
   from_port                    = 8081
   to_port                      = 8081
