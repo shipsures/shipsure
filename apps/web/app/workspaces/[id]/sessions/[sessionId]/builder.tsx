@@ -28,7 +28,7 @@ export type BuilderText = Record<
   | "chatYou"
   | "chatAgent"
   | "chatSystem"
-  | "chatAgentSoon"
+  | "chatAgentHelp"
   | "previewTitle"
   | "previewFrame"
   | "previewReload"
@@ -238,7 +238,7 @@ export function Builder({
           <h2 id="chat-title" className="text-xl font-semibold">
             {text.chatTitle}
           </h2>
-          <p className="text-sm text-neutral-700">{text.chatAgentSoon}</p>
+          <p className="text-sm text-neutral-700">{text.chatAgentHelp}</p>
           {/* The log wraps the list: a role on the list itself would take
               its list semantics away from the items (axe: listitem). */}
           <div

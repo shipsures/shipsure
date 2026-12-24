@@ -4,7 +4,8 @@
   "type": "module",
   "description": "The coding agent inside a builder sandbox (decision 0044). Runs only in sandboxes.",
   "files": [
-    "dist"
+    "dist",
+    "context"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

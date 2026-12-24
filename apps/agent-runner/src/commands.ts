@@ -56,8 +56,18 @@ export type CommandName = keyof typeof COMMANDS;
 
 export const COMMAND_NAMES = Object.keys(COMMANDS) as [CommandName, ...CommandName[]];
 
-/** The template's tests, run before every checkpoint. */
-export const CHECKPOINT_TESTS: readonly CommandName[] = ["backend_test", "frontend_test"];
+/** The template's tests to run before a checkpoint of `changed` paths:
+ * the backend's when anything under `backend/` changed, the frontend's when
+ * anything under `frontend/` did, and both for anything else. */
+export function checkpointTests(changed: readonly string[]): CommandName[] {
+  const backend = changed.some((p) => p.startsWith("backend/"));
+  const frontend = changed.some((p) => p.startsWith("frontend/"));
+  const other = changed.some((p) => !p.startsWith("backend/") && !p.startsWith("frontend/"));
+  const out: CommandName[] = [];
+  if (backend || other) out.push("backend_test");
+  if (frontend || other) out.push("frontend_test");
+  return out;
+}
 
 /** Most characters of output returned to the model. */
 export const MAX_OUTPUT_CHARS = 12_000;

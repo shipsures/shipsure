@@ -2,9 +2,9 @@
 // Settings:
 // - MODEL_PROXY_URL, MODEL_TOKEN: the model proxy and the session's credential;
 // - SESSION_ID, BRANCH, WEB_KIND, WORK_DIR: the session and its working copy;
-// - AGENT_RULES_FILE, PROTECTED_PATHS_FILE: the template's rules and
-//   protected paths from the sandbox image (trusted; the repository's own
-//   copies are not read for this);
+// - TEMPLATE_DIR: the backend template in the sandbox image, for its rules
+//   (`AGENTS.md`), protected paths and module docs (trusted; the
+//   repository's own copies are not read for this);
 // - AGENT_LANGUAGE: `sv` (default) or `en`.
 //
 // It polls the chat, works each new customer message to a reply, and in
@@ -13,8 +13,10 @@
 
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 import { type BudgetState, handleRequest, proxyModel } from "./agent.js";
+import { platformContext } from "./context.js";
 import { execGit, pull } from "./git.js";
 import { LoopGuard } from "./loop.js";
 import type { Language } from "./messages.js";
@@ -46,10 +48,15 @@ async function main(): Promise<void> {
   const branch = setting("BRANCH");
   const webKind = setting("WEB_KIND");
   const language: Language = process.env.AGENT_LANGUAGE === "en" ? "en" : "sv";
-  const rules = readFileSync(setting("AGENT_RULES_FILE"), "utf8");
+  const template = setting("TEMPLATE_DIR");
+  const rules = platformContext(
+    `${template}/AGENTS.md`,
+    fileURLToPath(new URL("../context/capabilities.md", import.meta.url)),
+    `${template}/backend/src/modules`,
+  );
   const workspace = new Workspace(
     setting("WORK_DIR"),
-    protectedPatterns(readFileSync(setting("PROTECTED_PATHS_FILE"), "utf8"), webKind),
+    protectedPatterns(readFileSync(`${template}/.platform/protected-paths.yaml`, "utf8"), webKind),
   );
   const session = new SessionClient(base, credential);
   const budget: BudgetState = { limit: null };
@@ -75,6 +82,10 @@ async function main(): Promise<void> {
       }
       const next = pending.shift();
       if (next !== undefined) {
+        // Start from the branch as it is now (an undo may just have landed),
+        // so the checkpoint's push is a fast-forward.
+        const token = await session.gitToken();
+        await pull(execGit, workspace.root, branch, token.token);
         budget.limit = null;
         const guard = new LoopGuard();
         const upTo = chat.slice(0, chat.findIndex((m) => m.id === next.id) + 1).slice(-HISTORY);

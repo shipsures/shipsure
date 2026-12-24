@@ -91,7 +91,7 @@
   "chatYou": "Du",
   "chatAgent": "Assistenten",
   "chatSystem": "Shipsure",
-  "chatAgentSoon": "Ändringar via chatten kommer i nästa steg. Det du skriver sparas till dess.",
+  "chatAgentHelp": "Assistenten ändrar din app utifrån det du skriver och svarar här. Det tar oftast några minuter. Varje ändring sparas i listan över ändringar och kan ångras.",
   "chatSecret": "Meddelandet ser ut att innehålla en nyckel eller ett lösenord och sparades inte. Byt ut nyckeln hos tjänsten den kommer från. Nycklar läggs senare in i ett säkert fält, aldrig i chatten.",
   "chatTooLong": "Meddelandet är för långt. Högst 4 000 tecken.",
   "chatEnded": "Byggaren är stoppad, så meddelandet skickades inte.",

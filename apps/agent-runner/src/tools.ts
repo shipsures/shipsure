@@ -8,13 +8,7 @@ import { dirname, join } from "node:path";
 import { tool } from "ai";
 import { z } from "zod";
 
-import {
-  CHECKPOINT_TESTS,
-  COMMAND_NAMES,
-  type Runner,
-  execRunner,
-  runCommand,
-} from "./commands.js";
+import { COMMAND_NAMES, type Runner, checkpointTests, execRunner, runCommand } from "./commands.js";
 import { type Git, changedPaths, commitAll, execGit, push, restore } from "./git.js";
 import { LoopGuard, failureSignature } from "./loop.js";
 import { PathError, type Workspace } from "./paths.js";
@@ -249,7 +243,7 @@ export function makeTools(ctx: ToolContext) {
             ctx.finished = true;
             return { saved: false, note: "nothing changed; the reply was sent" };
           }
-          for (const name of CHECKPOINT_TESTS) {
+          for (const name of checkpointTests(changed)) {
             const r = await runCommand(name, ctx.workspace.root, ctx.env, runner);
             if (!r.ok) {
               ctx.guard.failure(`${name}\n${failureSignature(r.output)}`);

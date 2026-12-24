@@ -100,8 +100,7 @@ done
 #    reload changed files by themselves. Its rules and protected paths come
 #    from this image, not from the repository.
 runner() {
-  WORK_DIR="$work" AGENT_RULES_FILE=/opt/shipsure/templates/backend-rust-actix/AGENTS.md \
-    PROTECTED_PATHS_FILE=/opt/shipsure/templates/backend-rust-actix/.platform/protected-paths.yaml \
+  WORK_DIR="$work" TEMPLATE_DIR=/opt/shipsure/templates/backend-rust-actix \
     DATABASE_URL="postgres://sandbox@127.0.0.1:5432/app" \
     node /opt/shipsure/agent-runner/dist/main.js &
   agent=$!

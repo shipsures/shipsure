@@ -5,6 +5,7 @@ import {
   COMMAND_NAMES,
   MAX_OUTPUT_CHARS,
   type Runner,
+  checkpointTests,
   commandEnv,
   runCommand,
   tail,
@@ -52,5 +53,19 @@ describe("the fixed commands (0044 §3)", () => {
     expect(cut.length).toBeLessThan(MAX_OUTPUT_CHARS + 100);
     expect(tail("short")).toBe("short");
     expect(commandEnv({ HOME: "/h", MODEL_TOKEN: "s" })).toEqual({ HOME: "/h", CI: "true" });
+  });
+});
+
+describe("tests before a checkpoint", () => {
+  it("cover what changed", () => {
+    expect(checkpointTests(["frontend/index.html"])).toEqual(["frontend_test"]);
+    expect(checkpointTests(["backend/src/features/todo.rs", "backend/tests/todo.rs"])).toEqual([
+      "backend_test",
+    ]);
+    expect(checkpointTests(["backend/src/a.rs", "frontend/src/b.ts"])).toEqual([
+      "backend_test",
+      "frontend_test",
+    ]);
+    expect(checkpointTests(["README.md"])).toEqual(["backend_test", "frontend_test"]);
   });
 });
