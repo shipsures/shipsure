@@ -2786,6 +2786,28 @@ name = "shipsure-manifest"
 version = "0.0.0"
 
 [[package]]
+name = "shipsure-model-proxy"
+version = "0.0.0"
+dependencies = [
+ "actix-web",
+ "aws-lc-rs",
+ "futures-util",
+ "proptest",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "shipsure-db",
+ "shipsure-domain",
+ "shipsure-providers",
+ "shipsure-providers-aws",
+ "shipsure-telemetry",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-actix-web",
+]
+
+[[package]]
 name = "shipsure-preview-proxy"
 version = "0.0.0"
 dependencies = [

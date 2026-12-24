@@ -5,6 +5,7 @@ members = [
   "apps/worker",
   "apps/egress-proxy",
   "apps/preview-proxy",
+  "apps/model-proxy",
   "crates/domain",
   "crates/db",
   "crates/manifest",

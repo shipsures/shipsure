@@ -1,0 +1,36 @@
+[package]
+name = "shipsure-model-proxy"
+description = "Model proxy for builder sandboxes: session credentials, redaction, budgets (decision 0045)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "shipsure-model-proxy"
+path = "src/main.rs"
+
+[dependencies]
+actix-web = { workspace = true }
+aws-lc-rs = { workspace = true }
+futures-util = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+shipsure-db = { workspace = true }
+shipsure-domain = { workspace = true }
+shipsure-providers = { workspace = true }
+shipsure-providers-aws = { workspace = true }
+shipsure-telemetry = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-actix-web = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+shipsure-db = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true
