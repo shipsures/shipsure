@@ -89,9 +89,10 @@ async fn session(
         .await
         .unwrap()
     {
-        StartOutcome::Started(s) => s.id,
-        other => panic!("expected a start, got {other:?}"),
+        StartOutcome::Started(s) => Some(s.id),
+        _ => None,
     }
+    .expect("expected a start")
 }
 
 const SINCE: &str = "2000-01-01T00:00:00Z";
