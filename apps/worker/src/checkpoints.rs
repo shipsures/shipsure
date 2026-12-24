@@ -82,6 +82,7 @@ pub async fn undo(
             commit_sha: &commit,
             summary: &target.summary,
             undoes: Some(&checkpoint),
+            technical_summary: None,
         },
     )
     .await?;
@@ -123,6 +124,7 @@ pub async fn seed(
             commit_sha: &commit,
             summary: SEED_SUMMARY,
             undoes: None,
+            technical_summary: None,
         },
     )
     .await?;

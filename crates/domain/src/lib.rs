@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ids;
+pub mod model;
 pub mod net;
 pub mod permission;
 pub mod preview;

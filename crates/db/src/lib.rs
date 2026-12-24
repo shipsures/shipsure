@@ -10,6 +10,7 @@ pub use sqlx::PgPool;
 
 pub mod builder;
 pub mod chat;
+pub mod model;
 pub mod outbox;
 pub mod sessions;
 pub mod tenancy;
