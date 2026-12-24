@@ -239,23 +239,27 @@ export function Builder({
             {text.chatTitle}
           </h2>
           <p className="text-sm text-neutral-700">{text.chatAgentSoon}</p>
-          <ol
+          {/* The log wraps the list: a role on the list itself would take
+              its list semantics away from the items (axe: listitem). */}
+          <div
             role="log"
             aria-live="polite"
             aria-labelledby="chat-title"
-            className="flex max-h-96 flex-col gap-2 overflow-y-auto rounded border border-neutral-300 p-3"
+            className="max-h-96 overflow-y-auto rounded border border-neutral-300 p-3"
           >
-            {messages.length === 0 ? (
-              <li className="text-neutral-700">{text.chatEmpty}</li>
-            ) : (
-              messages.map((m) => (
-                <li key={m.id}>
-                  <span className="font-semibold">{author(m)}:</span>{" "}
-                  <span className="whitespace-pre-wrap">{m.content}</span>
-                </li>
-              ))
-            )}
-          </ol>
+            <ol className="flex flex-col gap-2">
+              {messages.length === 0 ? (
+                <li className="text-neutral-700">{text.chatEmpty}</li>
+              ) : (
+                messages.map((m) => (
+                  <li key={m.id}>
+                    <span className="font-semibold">{author(m)}:</span>{" "}
+                    <span className="whitespace-pre-wrap">{m.content}</span>
+                  </li>
+                ))
+              )}
+            </ol>
+          </div>
           <form onSubmit={send} className="flex flex-col gap-2">
             <label htmlFor="chat-message">{text.chatLabel}</label>
             <textarea
