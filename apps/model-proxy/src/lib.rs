@@ -223,8 +223,8 @@ impl<M: Models> Proxy<M> {
         };
         let found = tokio::time::timeout(DB_TIMEOUT, db::session(&self.db, &workspace, &session))
             .await
-            .map_err(|_| ())
-            .and_then(|r| r.map_err(|_| ()));
+            .map_err(|_| "timed out".to_owned())
+            .and_then(|r| r.map_err(|e| e.to_string()));
         match found {
             Ok(Some(s)) if s.active() => Ok(Caller {
                 session,
@@ -235,8 +235,8 @@ impl<M: Models> Proxy<M> {
                 self.metrics.refused("session_ended");
                 Err(Box::new(unauthorized()))
             }
-            Err(()) => {
-                tracing::error!(session_id = %grant.session, "session check failed");
+            Err(error) => {
+                tracing::error!(session_id = %grant.session, %error, "session check failed");
                 self.metrics.refused("db");
                 Err(Box::new(unavailable()))
             }
@@ -250,12 +250,14 @@ impl<M: Models> Proxy<M> {
             DB_TIMEOUT,
             db::spend(&self.db, &caller.workspace, &caller.session, &since),
         )
-        .await;
+        .await
+        .map_err(|_| "timed out".to_owned())
+        .and_then(|r| r.map_err(|e| e.to_string()));
         let spend = match spend {
-            Ok(Ok(s)) => s,
-            _ => {
+            Ok(s) => s,
+            Err(error) => {
                 // Fail closed (0045 §6).
-                tracing::error!(session_id = %caller.session, "spend check failed");
+                tracing::error!(session_id = %caller.session, %error, "spend check failed");
                 self.metrics.refused("db");
                 return Err(Box::new(unavailable()));
             }

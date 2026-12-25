@@ -91,6 +91,7 @@ ENTRYPOINT ["/usr/local/bin/shipsure-preview-proxy"]
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS model-proxy
 COPY --from=build /out/shipsure-model-proxy /usr/local/bin/shipsure-model-proxy
 COPY --from=build /out/rds-ca.pem /etc/ssl/rds/eu-north-1-bundle.pem
+ENV DB_ROOT_CERT=/etc/ssl/rds/eu-north-1-bundle.pem
 USER 65532:65532
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/local/bin/shipsure-model-proxy", "healthcheck"]
