@@ -332,8 +332,10 @@ describe("the model through the model proxy (0044 §2, 0045)", () => {
 
 describe("prompts", () => {
   it("keep the rules in the system prompt and the chat as messages", () => {
-    expect(instructions("R", "sv")).toContain("plain Swedish");
-    expect(instructions("R", "en")).toContain("plain English");
+    expect(instructions("R", "sv")).toContain(
+      "language of their latest message (Swedish if unsure)",
+    );
+    expect(instructions("R", "en")).toContain("(English if unsure)");
     expect(
       history([
         { id: "1", author: "customer", content: "a", created_at: "" },

@@ -6,6 +6,8 @@
 #   REGISTRY + API/WORKER/WEB/COLLECTOR/EGRESS_PROXY/PREVIEW_PROXY/MODEL_PROXY/SANDBOX
 #                                        image registry and digests (deploy only)
 #   KEEP_HOURS        hours to keep the environment after the checks
+#   EXTRA_HOURS       more hours while a long job still uses it (the
+#                     evaluation suite, decision 0047); 0 by default
 # Without digests (destroy, reaper) the images are placeholders: destroying
 # does not use them.
 set -euo pipefail
@@ -43,7 +45,7 @@ for service in ("api", "worker", "web", "collector", "egress-proxy", "preview-pr
         images[key] = f"placeholder.invalid/shipsure-{service}@sha256:{'0' * 64}"
 
 # Always at least an hour past the run, so a stuck run is still reaped.
-hours = int(os.environ.get("KEEP_HOURS") or 0) + 1
+hours = int(os.environ.get("KEEP_HOURS") or 0) + int(os.environ.get("EXTRA_HOURS") or 0) + 1
 expires = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=hours)
 settings = {"images": images, "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ")}
 with open("images.auto.tfvars.json", "w", encoding="utf-8") as f:

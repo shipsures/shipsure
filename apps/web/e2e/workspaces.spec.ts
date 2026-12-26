@@ -21,28 +21,9 @@ import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
 import { type Page, expect, test } from "@playwright/test";
 
-import { required, signInAtCognito } from "./helpers";
+import { createProject, expectPreviewTitle, required, signIn, signOut } from "./helpers";
 
 test.use({ locale: "sv-SE" });
-
-async function signIn(page: Page, email: string, password: string) {
-  await page.goto("/");
-  await expect(page.getByText("Du är inte inloggad.")).toBeVisible();
-  await page.getByRole("link", { name: "Logga in" }).click();
-  await expect(
-    page.getByRole("link", { name: /sign up|create.*account|registrera|skapa konto/i }),
-    "no way to sign up",
-  ).toHaveCount(0);
-  await signInAtCognito(page, email, password);
-  await page.waitForURL((url) => url.pathname === "/");
-}
-
-async function signOut(page: Page) {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Logga ut" }).click();
-  await page.waitForURL((url) => url.pathname === "/");
-  await expect(page.getByText("Du är inte inloggad.")).toBeVisible();
-}
 
 test("a tester creates a workspace and invites a second tester, in Swedish", async ({ page }) => {
   const first = { email: required("E2E_EMAIL"), password: required("E2E_PASSWORD") };
@@ -115,37 +96,6 @@ test("a tester creates a workspace and invites a second tester, in Swedish", asy
   await expect(page.getByText("Inbjudan fungerar inte längre. Be om en ny.")).toBeVisible();
   await signOut(page);
 });
-
-const PUBLIC_PAGES =
-  "Ska personer som inte är inloggade kunna se sidor i appen, till exempel en butik, en meny eller en informationssida?";
-const FOUND_ON_GOOGLE =
-  "Är det viktigt att de sidorna hittas på Google, ser bra ut när de delas som länk och laddas snabbt för nya besökare?";
-
-async function createProject(page: Page, name: string, server: boolean) {
-  const newProject = page.getByRole("region", { name: "Nytt projekt" });
-  await newProject.getByLabel("Namn på projektet").fill(name);
-  if (server) {
-    await newProject
-      .getByRole("group", { name: PUBLIC_PAGES })
-      .getByRole("radio", { name: "Ja" })
-      .check();
-    await newProject
-      .getByRole("group", { name: FOUND_ON_GOOGLE })
-      .getByRole("radio", { name: "Ja" })
-      .check();
-  } else {
-    await newProject
-      .getByRole("group", { name: PUBLIC_PAGES })
-      .getByRole("radio", { name: "Nej" })
-      .check();
-  }
-  await newProject.getByRole("button", { name: "Visa rekommendation" }).click();
-  await newProject.getByRole("button", { name: "Använd rekommendationen" }).click();
-  const kind = server ? "med sidor som visas direkt för alla" : "för inloggade användare";
-  await expect(
-    page.getByRole("region", { name: "Projekt", exact: true }).getByText(`${name} (${kind})`),
-  ).toBeVisible();
-}
 
 async function previewProject(page: Page, name: string, builderOrigin: string) {
   const row = page.getByRole("group", { name: `Starta förhandsvisning: ${name}` });
@@ -248,60 +198,6 @@ async function accessibilityViolations(page: Page) {
     .exclude("iframe")
     .analyze();
   return result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`);
-}
-
-/** The title of the page in the builder's preview frame ("" until loaded). */
-async function previewTitle(page: Page): Promise<string> {
-  const handle = await page.locator('iframe[title="Förhandsvisning av appen"]').elementHandle();
-  const frame = await handle?.contentFrame();
-  return frame ? await frame.title().catch(() => "") : "";
-}
-
-/** The text of the page in the builder's preview frame ("" until loaded). */
-async function previewText(page: Page): Promise<string> {
-  const handle = await page.locator('iframe[title="Förhandsvisning av appen"]').elementHandle();
-  const frame = await handle?.contentFrame();
-  return frame
-    ? await frame
-        .locator("body")
-        .innerText()
-        .catch(() => "")
-    : "";
-}
-
-/**
- * Reload the preview until its title is `title`. On failure the message
- * says what the frame showed and how the preview answered (status and path
- * only: an entry link's query carries a token).
- */
-async function expectPreviewTitle(page: Page, title: string, timeout = 5 * 60_000) {
-  const answers: string[] = [];
-  const record = (response: {
-    url(): string;
-    status(): number;
-    request(): { isNavigationRequest(): boolean };
-  }) => {
-    if (response.request().isNavigationRequest()) {
-      answers.push(`${response.status()} ${new URL(response.url()).pathname}`);
-    }
-  };
-  page.on("response", record);
-  try {
-    await expect(async () => {
-      if ((await previewTitle(page)) !== title) {
-        await page.getByRole("button", { name: "Ladda om förhandsvisningen" }).click();
-        await page.waitForTimeout(3_000);
-      }
-      const seen = await previewTitle(page);
-      const detail =
-        seen === title
-          ? ""
-          : `frame text: ${JSON.stringify(await previewText(page))}; answers: ${answers.slice(-8).join(", ")}`;
-      expect(seen, detail).toBe(title);
-    }).toPass({ timeout, intervals: [5_000] });
-  } finally {
-    page.off("response", record);
-  }
 }
 
 test("a tester builds in Swedish: preview, undo, a refused key and a feature through chat", async ({
