@@ -19,6 +19,6 @@
 
 - `tofu fmt -check` and `tofu validate` on `platform-runtime`.
 
-## Blocked
+## Approval
 
-- **Owner approval.** This narrows a security rule (AGENTS.md §10), so it waits for the owner to approve decision 0046 before merging.
+- Owner approval: given 2026-12-26 (decision 0046).

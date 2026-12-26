@@ -2,7 +2,7 @@
 
 - Status: Proposed (accepted when the owner approves it and merges the pull request that adds this note)
 - Date: 2026-12-26
-- Deciders: owner
+- Deciders: owner (approved in the session, 2026-12-26)
 - Amends: [0045](0045-model-proxy.md) (the model proxy behind its own CloudFront address and the shared load balancer)
 
 ## Context
