@@ -66,6 +66,9 @@ check_status() { # want description args...
   if [ "$got" = "$want" ]; then echo "ok   $what ($got)"; else echo "FAIL $what: $got, want $want"; failed=1; fi
 }
 check_status 200 "model proxy health on its address" "${model_url}/healthz"
+# Ready means it reaches its database (TLS verified): every credential check
+# reads the session there, so without it every sandbox is refused.
+check_status 200 "model proxy reaches its database (ready)" "${model_url}/readyz"
 check_status 401 "model call without a credential is refused" -X POST -H 'content-type: application/json' --data '{"messages":[]}' "${model_url}/v1/bedrock/model/agent/converse"
 check_status 401 "session messages without a credential are refused" "${model_url}/v1/session/messages"
 check_status 401 "a forged credential is refused" -H "Authorization: Bearer v1.model.ses_00000000000000000000000000.ws_00000000000000000000000000.9999999999.AAAA" "${model_url}/v1/session/messages"
