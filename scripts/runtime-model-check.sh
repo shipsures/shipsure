@@ -71,6 +71,12 @@ check_status 200 "model proxy health on its address" "${model_url}/healthz"
 check_status 200 "model proxy reaches its database (ready)" "${model_url}/readyz"
 check_status 401 "model call without a credential is refused" -X POST -H 'content-type: application/json' --data '{"messages":[]}' "${model_url}/v1/bedrock/model/agent/converse"
 check_status 401 "session messages without a credential are refused" "${model_url}/v1/session/messages"
+# A model call is larger than the WAF inspects (8 KB): it must reach the
+# proxy, which refuses it for want of a credential (decision 0046).
+big="$(head -c 20000 /dev/zero | tr '\0' 'a')"
+check_status 401 "a large model call reaches the proxy (not the WAF)" -X POST -H 'content-type: application/json' --data "{\"messages\":[{\"role\":\"user\",\"content\":[{\"text\":\"${big}\"}]}]}" "${model_url}/v1/bedrock/model/agent/converse"
+# Every other host keeps the body rules: the same body is blocked there.
+check_status 403 "a large body to the main address is blocked by the WAF" -X POST -H 'content-type: application/json' --data "{\"messages\":[{\"role\":\"user\",\"content\":[{\"text\":\"${big}\"}]}]}" "${public_url}/v1/bedrock/model/agent/converse"
 check_status 401 "a forged credential is refused" -H "Authorization: Bearer v1.model.ses_00000000000000000000000000.ws_00000000000000000000000000.9999999999.AAAA" "${model_url}/v1/session/messages"
 # The main address never reaches the model proxy (the API answers instead).
 got="$(curl -s --max-time 20 -X POST -H 'content-type: application/json' --data '{}' "${public_url}/v1/bedrock/model/agent/converse" | head -c 300)"

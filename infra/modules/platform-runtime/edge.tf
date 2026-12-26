@@ -168,6 +168,34 @@ resource "aws_wafv2_web_acl" "this" {
         managed_rule_group_statement {
           vendor_name = "AWS"
           name        = rule.key
+
+          # The common rule set inspects bodies (size over 8 KB, XSS, LFI,
+          # SQL patterns). Model calls are large and full of code, so it
+          # skips the model proxy's host; that host is guarded by the
+          # proxy itself: a session credential before the body is read, a
+          # 400 KB text limit, key redaction (decision 0046).
+          dynamic "scope_down_statement" {
+            for_each = rule.key == "AWSManagedRulesCommonRuleSet" ? [1] : []
+            content {
+              not_statement {
+                statement {
+                  byte_match_statement {
+                    search_string         = aws_cloudfront_distribution.model.domain_name
+                    positional_constraint = "EXACTLY"
+                    field_to_match {
+                      single_header {
+                        name = "host"
+                      }
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "LOWERCASE"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
       visibility_config {

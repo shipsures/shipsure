@@ -82,6 +82,7 @@ Each option and why it was not chosen.
 | [0043](0043-builder-chat-checkpoints-and-undo.md) | The builder: chat with the key check, checkpoints and undo as new commits, the event stream, the preview in a frame | Proposed |
 | [0044](0044-agent-framework-ai-sdk.md) | The agent framework: the AI SDK, talking only to the model proxy | Proposed |
 | [0045](0045-model-proxy.md) | The model proxy: platform VPC behind its own CloudFront, a per-session credential, redaction, budgets and the USD 5 monthly cap | Proposed |
+| [0046](0046-waf-scope-for-the-model-proxy.md) | The WAF's body rules skip the model proxy's host; the proxy guards those bodies itself | Proposed |
 
 ## Open owner decisions
 
