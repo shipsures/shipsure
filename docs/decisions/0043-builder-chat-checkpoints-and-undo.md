@@ -1,6 +1,6 @@
 # 0043. The builder: chat, checkpoints, undo and the preview frame (M1.7)
 
-- Status: Proposed (accepted when the owner merges the M1.7 pull request)
+- Status: Accepted (PR #72, merged by the owner 2026-12-22; staging acceptance 2026-12-24, run 51591586765)
 - Date: 2026-12-22
 - Deciders: owner
 - Builds on: 0035 (ids and tables), 0040 (app repositories), 0041 (sandboxes and previews)

@@ -1,6 +1,6 @@
 # 0044. The agent framework: the AI SDK, talking only to the model proxy (M1.8)
 
-- Status: Proposed (accepted when the owner merges the M1.8 pull request)
+- Status: Accepted (PR #76, merged 2026-12-24 under the owner's standing instruction to merge when every check passes)
 - Date: 2026-12-24
 - Deciders: owner
 - Builds on: 0033 (a model-neutral agent on Bedrock), 0041 (sandboxes and the egress proxy), 0045 (the model proxy)
