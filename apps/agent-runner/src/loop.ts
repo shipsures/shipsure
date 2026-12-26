@@ -10,6 +10,7 @@ export type StopReason = "steps" | "repeated-call" | "repeated-failure";
 export class LoopGuard {
   #steps = 0;
   #lastCall = "";
+  #lastTool = "";
   #callRepeats = 0;
   #lastFailure = "";
   #failureRepeats = 0;
@@ -20,9 +21,15 @@ export class LoopGuard {
     return this.#stopped;
   }
 
+  /** The name of the last tool called, for the stop's log line. */
+  get lastTool(): string {
+    return this.#lastTool;
+  }
+
   /** Count one tool call. */
   call(name: string, input: unknown): void {
     this.#steps += 1;
+    this.#lastTool = name;
     const key = `${name}:${stableJson(input)}`;
     this.#callRepeats = key === this.#lastCall ? this.#callRepeats + 1 : 1;
     this.#lastCall = key;
