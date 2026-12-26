@@ -1,6 +1,6 @@
 # 0042. AWS Config records daily while on the Free plan
 
-- Status: Proposed (accepted when the owner merges the pull request that adds this note)
+- Status: Accepted (PR #66, 2026-12-22)
 - Date: 2026-12-22
 - Deciders: owner (chose "daily Config, lift the brake", 2026-12-22)
 - Amends: [0029](0029-demo-build-one-free-account.md) (detection on the Free plan: AWS Config managed rules)

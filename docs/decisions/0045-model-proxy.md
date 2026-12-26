@@ -1,6 +1,6 @@
 # 0045. The model proxy: where it runs, how sandboxes reach it, the session credential and the budgets (M1.8)
 
-- Status: Proposed (accepted when the owner merges the M1.8 pull request)
+- Status: Accepted (PR #76, merged 2026-12-24 under the owner's standing instruction to merge when every check passes)
 - Date: 2026-12-24
 - Deciders: owner
 - Builds on: 0033 (models on Bedrock, a hard monthly cap), 0035 (`usage_events`), 0041 (sandboxes, the egress proxy), 0043 (chat and checkpoints), 0044 (the runner)

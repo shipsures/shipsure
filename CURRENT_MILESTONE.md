@@ -1,8 +1,8 @@
 # Current milestone
 
 - Phase: **1 — Walking skeleton** (plan: `docs/phases/phase-1-plan.md`, approved 2026-12-21; decision 0033). Phase 0 approved 2026-12-21.
-- Milestone: **M1.7 — Builder interface (Swedish first) with checkpoints and undo**; M1.8 (model proxy and the agent in the sandbox) follows.
-- Last updated: 2026-12-22
+- Milestone: **M1.9 — Spike S1 and the evaluation suite: choosing the model.** M1.8 was accepted on staging on 2026-12-26.
+- Last updated: 2026-12-26
 
 ## Where things stand
 
@@ -11,43 +11,38 @@
     - four of seven alert proofs;
     - AgentCore is refused on the Free plan, so sandboxes run on Fargate (0034);
     - findings: `docs/phases/phase-1-spikes.md`.
-  - **M1.1:** control-plane tables under row-level security (PR #57, decision 0035).
-  - **M1.2:** workspaces, members, invitations, route roles and rate limits (PR #58, 0036); admin-only tester invitations with an authenticator app and pages in Swedish and English (PR #59, 0037).
+  - **M1.1:** control-plane tables under row-level security (PR #57, 0035).
+  - **M1.2:** workspaces, members, invitations, route roles and rate limits (PR #58, 0036); admin-only tester invitations with an authenticator app (PR #59, 0037).
   - **M1.3 and M1.4:** three templates, the `local` SDK and the stack recommendation (PR #61).
-  - **M1.5:** a GitHub repository per project in `shipsures-apps`, protected by rulesets (PR #62, 0040).
-  - **M1.6:** sandboxes, egress allow-list and authenticated previews (PR #63, 0041), then fixes #64 to #71 from staging runs.
-- **M1.6 staging acceptance passed** (run 51144770124, 2026-12-22):
-  - the GitHub check passed;
-  - the sandbox probe passed 13 of 13: platform VPC, metadata, RFC 1918 and hosts off the list unreachable; the list reachable through the proxy;
-  - the browser tests passed, including both preview kinds, the builder cookie, an altered link and a browser without the preview cookie;
-  - destroy removed 168 resources.
-- **Start time and cost:**
-  - the whole preview test, two sandboxes started and stopped, took 5.0 minutes. So each sandbox was ready in well under 2.5 minutes.
-    - The exact `sandbox_ready_seconds` was lost: the worker's log group is destroyed with the environment.
-    - M1.7 makes the deploy print it.
-  - Cost per sandbox hour is about USD 0.09 (Fargate ARM64, 2 vCPU, 4 GB; 0041).
-- **Spend:**
-  - December before credits is about USD 19 to 2026-12-22, mostly AWS Config (2026-12-20: USD 5.66).
-  - Since Config records daily (0042, PR #66), its cost fell to USD 0.91 on 2026-12-22. That day's figures were still incomplete when this was written.
-  - The owner lifted the budget brake on 2026-12-22.
-- **Model access, tested 2026-12-21:**
-  - answer: Qwen3 Coder, Devstral 2, DeepSeek V3.2, GLM-5, Kimi K2.5, MiniMax M2.5, gpt-oss-120b and Nova;
-  - refused: Claude, GPT-5.5, Grok 4.7 and GLM-5.4.
-- `mise run verify-aws`: everything passes except root MFA.
+  - **M1.5:** a GitHub repository per project in `shipsures-apps` (PR #62, 0040).
+  - **M1.6:** sandboxes, egress allow-list and authenticated previews (PR #63, 0041; fixes #64 to #71).
+  - **M1.7:** the builder with chat, the preview frame, checkpoints and undo (PR #72, 0043). Accepted on staging 2026-12-24 (run 51591586765).
+  - **M1.8:** the model proxy and the agent in the sandbox (PR #76, 0044, 0045; fixes #77, #78, #80, #81 and decision 0046).
+- **M1.8 staging acceptance passed** (run 51981000707, 2026-12-26):
+  - the model proxy check passed: the IAM simulator, `/readyz` (its database), refusals without or with a forged credential, a 20 KB body that reaches the proxy, and the same body blocked by the WAF on the main address;
+  - the sandbox probe passed;
+  - all four browser tests passed, including "a tester builds in Swedish": the agent changed the page title through chat, and the preview showed it;
+  - the rollback drill passed, and destroy removed 203 resources.
+- **The staging runs found three bugs that local tests could not:**
+  - the model-proxy image did not set `DB_ROOT_CERT` (#78);
+  - the WAF refused the proxy's calls without a User-Agent (#80);
+  - the WAF's body rules refused every model call over 8 KB. The owner approved scoping them off the model host (#81, 0046).
+- **The first measured agent task** (Qwen3 Coder 480B):
+  - the title change took 4 model calls: 12,633 input and 515 output tokens;
+  - cost USD 0.0066, 55 seconds of agent time;
+  - the whole builder test took 5.9 minutes, most of it the sandbox start.
+- **Sandboxes:** both preview kinds were ready within the 7.5-minute preview test. Cost is about USD 0.09 per sandbox hour (0041).
 
 ## Next
 
-1. **M1.7** is built in this pull request (#72, decision 0043; `docs/progress/2026-12-22-feat-m1-7-builder.md`):
-   - the builder page with chat, the preview frame, history and undo, and the key check;
-   - message and stream limits;
-   - the `sandbox_ready_seconds` step in the deploy.
-
-   **Still open:**
-   - its staging run after the merge;
-   - live reload over WebSockets (moved to M1.8);
-   - sandbox tokens expire after an hour (0043 §3).
-2. **M1.8:** two decision notes first (agent framework, model proxy). Re-check Bedrock billing before it.
-3. **Carry-overs:** two alert proofs need the owner (root sign-in, sign-in without MFA).
+1. **M1.9:**
+   - **The decision note comes first,** with the evaluation design and its cost from the measured task:
+     - about USD 0.01 in tokens per simple task;
+     - a sandbox start of 2 to 4 minutes at about USD 0.09 an hour;
+     - every run needs a staging environment.
+   - **Ask the owner** about the budget and approach before building it.
+   - **The recommendation cases are deterministic:** the rubric in `crates/domain/src/stack.rs` reads `templates/stack-rubric.yaml` `cases` and needs no model.
+2. **Carry-overs:** two alert proofs need the owner (root sign-in, sign-in without MFA).
 
 ## Owner items
 
@@ -55,7 +50,9 @@
 - [ ] Become a platform admin: `docs/runbooks/platform-admins.md`.
 - [ ] Trademark check and buying `shipsure.se`.
 - [ ] Record the Free plan sign-up date (2026-12-19) and credit balance in `private/aws-accounts.md`. Upgrade-or-close checkpoint around **2027-05-19** (decision 0029).
-- [ ] Build machine disk: when Docker fails with I/O errors, run `colima delete -f --data && colima start` (without `--data` the broken storage stays).
+- [ ] Build machine Docker:
+  - containerd reports I/O errors again, so the database tests cannot run locally (CI runs them);
+  - `colima delete -f --data && colima start` fixes it but deletes all local Docker data, including other projects' data. The owner decides when.
 
 ## Notes for the next session
 
@@ -63,13 +60,17 @@
 - Account ids live in `private/aws-accounts.md` and the git-ignored `*.tfvars`/`backend*.hcl` files, never in the repository. The other project's AWS profiles (`default`, `sven`, `montego-new`) are not ours.
 - **Pull requests:**
   - opened as `shipsures-agent[bot]` (`AGENTS.md` §10);
-  - the App cannot read or set Actions secrets and variables, or start workflows: those use the owner's `gh` login;
-  - approving and merging is the owner's step. Repository auto-merge is off.
+  - the owner lets the agent approve and merge once every check passes, except changes that narrow a security control, which need the owner's approval first (as for 0046);
+  - the App cannot read or set Actions secrets and variables, or start workflows: those use the owner's `gh` login.
 - Commit with `mise exec -- git …` (the pre-commit hook needs mise's gitleaks). gitleaks also flags email-like and key-like strings in tests and scripts: build them from parts.
-- **Workflows:** every job-level `defaults.run` must repeat `shell: bash` (pipefail; #47). Without it, `script | tee` hides failures.
-- **Deploys:** `gh workflow run deploy -f environment=staging -f keep_hours=N`; drills: `restore-drill`, `alarm-drill` (dev, `keep_hours` ≥ 1 first). The Free plan allows two RDS instances, so the restore drill needs the other environment down.
-- **New IAM policies:** run `tofu show -json <plan> | python3 -I scripts/validate-iam-policies.py`. Tag-isolation action lists come from `scripts/tag-checkable-actions.py`, not by hand.
+- **Workflows:** every job-level `defaults.run` must repeat `shell: bash` (pipefail; #47).
+- **Deploys:**
+  - start one with `gh workflow run deploy -f environment=staging -f keep_hours=N`;
+  - a merge to `main` starts a staging deploy;
+  - the environment's logs go with it. After failed browser tests the deploy prints the sandbox, proxy and worker logs (only time, level, message, session id). For more, read the log groups before destroy runs.
+- **When staging logs are gone:**
+  - CloudWatch metrics outlive the environment: load balancer counts per target group, Application Signals latency per route, WAF block counts;
+  - WAF sampled requests and the log groups last only while the environment is up.
+- **New IAM policies:** run `tofu show -json <plan> | python3 -I scripts/validate-iam-policies.py`.
 - **Local Rust builds:** always use `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`. Mixing settings duplicates `target/` and has filled the disk.
-- **Deploy and sandboxes:** a merge to `main` starts a staging deploy. Destroy stops leftover sandbox tasks first (#71). The worker's logs go with the environment, so read them before destroy, or deploy with `keep_hours`.
-- Local Docker broke once when the disk filled up. CI builds every image, so local Docker is optional.
-- `bootstrap-apply` waits for the owner's approval in the `aws-bootstrap` environment (Review deployments). Until the runtime boundary is applied, the admin routes answer 503.
+- `bootstrap-apply` waits for the owner's approval in the `aws-bootstrap` environment (Review deployments).
