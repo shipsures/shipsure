@@ -83,6 +83,7 @@ Each option and why it was not chosen.
 | [0044](0044-agent-framework-ai-sdk.md) | The agent framework: the AI SDK, talking only to the model proxy | Accepted (PR #76) |
 | [0045](0045-model-proxy.md) | The model proxy: platform VPC behind its own CloudFront, a per-session credential, redaction, budgets and the USD 5 monthly cap | Accepted (PR #76) |
 | [0046](0046-waf-scope-for-the-model-proxy.md) | The WAF's body rules skip the model proxy's host; the proxy guards those bodies itself | Accepted (PR #81) |
+| [0047](0047-evaluation-suite.md) | The evaluation suite and spike S1: cases through the real builder on staging, results per run in S3, within the USD 5 cap | Proposed |
 
 ## Open owner decisions
 

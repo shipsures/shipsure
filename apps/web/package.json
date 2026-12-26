@@ -9,7 +9,8 @@
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "eval": "playwright test --config playwright.eval.config.ts"
   },
   "dependencies": {
     "@opentelemetry/api": "1.10.0",
@@ -38,6 +39,7 @@
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
   }
 }

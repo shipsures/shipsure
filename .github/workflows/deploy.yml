@@ -43,6 +43,8 @@ on:
       - "scripts/e2e-user.sh"
       - "scripts/plan-summary.py"
       - "scripts/validate-iam-policies.py"
+      - "scripts/eval-*"
+      - "templates/**"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
     inputs:
@@ -56,6 +58,11 @@ on:
         type: choice
         options: ["0", "1", "2", "4", "8"]
         default: "0"
+      eval:
+        description: Evaluation suite after the checks (decision 0047) — agent = the configured model, all = spike S1 on every allowed model
+        type: choice
+        options: [none, agent, all]
+        default: none
 
 permissions: {}
 
@@ -164,6 +171,34 @@ jobs:
             echo "${service}=${digest}" >> "$GITHUB_OUTPUT"
             echo "- \`${service}\` ${digest}" >> "$GITHUB_STEP_SUMMARY"
           done
+
+  scope:
+    # Whether this run evaluates the agent (decision 0047): as asked when
+    # started by hand; on a merge, when the agent, a template, the sandbox
+    # or the model settings changed.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      eval: ${{ steps.scope.outputs.eval }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: scope
+        env:
+          ASKED: ${{ inputs.eval }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            echo "eval=${ASKED:-none}" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only HEAD~1 HEAD | grep -qE '^(apps/agent-runner/|apps/sandbox/|templates/|infra/modules/platform-runtime/variables\.tf$)'; then
+            echo "eval=agent" >> "$GITHUB_OUTPUT"
+          else
+            echo "eval=none" >> "$GITHUB_OUTPUT"
+          fi
 
   deploy:
     needs: images
@@ -320,8 +355,170 @@ jobs:
       - name: Smoke test after the rollback
         run: bash ../../../scripts/smoke-test.sh "$(jq -r .public_url.value outputs.json)"
 
+  eval:
+    needs: [images, scope, deploy]
+    if: needs.deploy.result == 'success' && needs.scope.outputs.eval != 'none'
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment || 'staging' }}
+    timeout-minutes: 340 # spike S1: three models, about 1.5 to 2 hours each
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash # job defaults replace the workflow defaults, so repeat it
+        working-directory: infra/platform/runtime
+    env:
+      ENVIRONMENT: ${{ inputs.environment || 'staging' }}
+      EVAL_RUN: ${{ github.run_id }}
+      GH_READ_TOKEN: ${{ github.token }} # public app repositories, read only
+      # runtime-settings.sh, rerun before each model switch's apply.
+      TFVARS: ${{ secrets.RUNTIME_TFVARS }}
+      BACKEND: ${{ secrets.RUNTIME_BACKEND_HCL }}
+      REGISTRY: ${{ secrets.IMAGE_REGISTRY }}
+      KEEP_HOURS: ${{ inputs.keep_hours || '0' }}
+      API: ${{ needs.images.outputs.api }}
+      WORKER: ${{ needs.images.outputs.worker }}
+      WEB: ${{ needs.images.outputs.web }}
+      COLLECTOR: ${{ needs.images.outputs.collector }}
+      EGRESS_PROXY: ${{ needs.images.outputs.egress-proxy }}
+      PREVIEW_PROXY: ${{ needs.images.outputs.preview-proxy }}
+      MODEL_PROXY: ${{ needs.images.outputs.model-proxy }}
+      SANDBOX: ${{ needs.images.outputs.sandbox }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: opentofu node pnpm
+          env: false
+      - name: Write settings and mask account ids
+        # While the suite runs, the reaper must not destroy the environment:
+        # its expiry moves six hours out, and back at the end.
+        env:
+          EXTRA_HOURS: "6"
+        run: bash ../../../scripts/runtime-settings.sh
+      - name: Assume the deploy role
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - run: tofu init -input=false -no-color -backend-config=backend.hcl > /dev/null
+      - name: Models to evaluate
+        id: models
+        env:
+          MODE: ${{ needs.scope.outputs.eval }}
+        run: |
+          tofu output -json > outputs.json
+          configured="$(jq -r .models.value.agent outputs.json)"
+          if [ "$MODE" = all ]; then
+            mapfile -t models < <(jq -r '.models.value.allowed | keys[]' outputs.json)
+          else
+            models=("$configured")
+          fi
+          for i in 0 1 2; do echo "m$((i + 1))=${models[$i]:-}" >> "$GITHUB_OUTPUT"; done
+          echo "configured=${configured}" >> "$GITHUB_OUTPUT"
+          echo "evaluating: ${models[*]}"
+      - name: Install the browser tests
+        working-directory: .
+        run: |
+          pnpm install --frozen-lockfile --filter @shipsure/web... > /dev/null
+          pnpm --filter @shipsure/web exec playwright install --with-deps chromium > /dev/null
+      - name: Create the test user
+        id: user
+        run: bash ../../../scripts/e2e-user.sh create "$(jq -r .user_pool_id.value outputs.json)"
+      - name: "Model 1: switch"
+        if: steps.models.outputs.m1 != ''
+        env:
+          MODEL: ${{ steps.models.outputs.m1 }}
+        run: bash ../../../scripts/eval-run.sh switch "$MODEL"
+      - name: "Model 1: suite"
+        if: steps.models.outputs.m1 != ''
+        env:
+          MODEL: ${{ steps.models.outputs.m1 }}
+        run: bash ../../../scripts/eval-run.sh suite "$MODEL" "$PWD/eval-1.json"
+      - name: "Model 1: assume the deploy role again"
+        if: always() && steps.models.outputs.m1 != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - name: "Model 1: results"
+        if: always() && steps.models.outputs.m1 != '' && hashFiles('infra/platform/runtime/eval-1.json') != ''
+        env:
+          MODEL: ${{ steps.models.outputs.m1 }}
+        run: bash ../../../scripts/eval-run.sh collect "$MODEL" "$PWD/eval-1.json"
+      - name: "Model 2: switch"
+        if: steps.models.outputs.m2 != ''
+        env:
+          MODEL: ${{ steps.models.outputs.m2 }}
+        run: bash ../../../scripts/eval-run.sh switch "$MODEL"
+      - name: "Model 2: suite"
+        if: steps.models.outputs.m2 != ''
+        env:
+          MODEL: ${{ steps.models.outputs.m2 }}
+        run: bash ../../../scripts/eval-run.sh suite "$MODEL" "$PWD/eval-2.json"
+      - name: "Model 2: assume the deploy role again"
+        if: always() && steps.models.outputs.m2 != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - name: "Model 2: results"
+        if: always() && steps.models.outputs.m2 != '' && hashFiles('infra/platform/runtime/eval-2.json') != ''
+        env:
+          MODEL: ${{ steps.models.outputs.m2 }}
+        run: bash ../../../scripts/eval-run.sh collect "$MODEL" "$PWD/eval-2.json"
+      - name: "Model 3: switch"
+        if: steps.models.outputs.m3 != ''
+        env:
+          MODEL: ${{ steps.models.outputs.m3 }}
+        run: bash ../../../scripts/eval-run.sh switch "$MODEL"
+      - name: "Model 3: suite"
+        if: steps.models.outputs.m3 != ''
+        env:
+          MODEL: ${{ steps.models.outputs.m3 }}
+        run: bash ../../../scripts/eval-run.sh suite "$MODEL" "$PWD/eval-3.json"
+      - name: "Model 3: assume the deploy role again"
+        if: always() && steps.models.outputs.m3 != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - name: "Model 3: results"
+        if: always() && steps.models.outputs.m3 != '' && hashFiles('infra/platform/runtime/eval-3.json') != ''
+        env:
+          MODEL: ${{ steps.models.outputs.m3 }}
+        run: bash ../../../scripts/eval-run.sh collect "$MODEL" "$PWD/eval-3.json"
+      - name: Assume the deploy role for the restore
+        if: always() && steps.models.outputs.configured != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          mask-aws-account-id: true
+      - name: Back to the configured model and the usual expiry
+        if: always() && steps.models.outputs.configured != ''
+        env:
+          MODEL: ${{ steps.models.outputs.configured }}
+        run: |
+          EXTRA_HOURS=0 bash ../../../scripts/runtime-settings.sh > /dev/null
+          bash ../../../scripts/eval-run.sh switch "$MODEL"
+      - name: Delete the test user
+        if: always() && steps.user.outcome != 'skipped'
+        run: bash ../../../scripts/e2e-user.sh delete "$(jq -r .user_pool_id.value outputs.json)"
+      - name: Delete the test repositories
+        if: always() && steps.user.outcome != 'skipped'
+        run: bash ../../../scripts/runtime-github-cleanup.sh outputs.json | tee -a "$GITHUB_STEP_SUMMARY"
+
   destroy:
-    needs: [images, deploy]
+    needs: [images, deploy, eval]
     # Keep only a healthy environment, and only when asked; anything else,
     # including a failed or cancelled deploy, is torn down.
     if: always() && (needs.deploy.result != 'success' || (inputs.keep_hours || '0') == '0') && needs.deploy.result != 'skipped'

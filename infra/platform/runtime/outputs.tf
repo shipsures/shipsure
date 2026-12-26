@@ -57,3 +57,8 @@ output "models" {
   description = "Allowed models with prices, and the agent's model (decision 0045)."
   value       = module.runtime.models
 }
+
+output "eval_results_bucket" {
+  description = "Where the evaluation suite stores each run's results, under eval/ (decision 0047). The base layer's object bucket, so results outlive this environment."
+  value       = local.base.bucket_name
+}

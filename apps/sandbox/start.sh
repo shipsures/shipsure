@@ -65,11 +65,38 @@ cargo build --offline --quiet 2> "$HOME/build.log" || cargo build --quiet 2>> "$
   || { tail -n 40 "$HOME/build.log" >&2; fail "backend build failed"; }
 log "backend built"
 at="@"
-# The app's own processes never see the platform's credential.
-env -u MODEL_TOKEN DATABASE_URL="postgres://sandbox@127.0.0.1:5432/app" APP_ORIGIN="$PREVIEW_ORIGIN" PORT=8080 \
-  EMAIL_FROM="app${at}preview.invalid" PLATFORM_LOCAL_DIR="$HOME/platform" \
-  "$CARGO_TARGET_DIR/debug/app" &
-backend=$!
+start_backend() {
+  # The app's own processes never see the platform's credential.
+  env -u MODEL_TOKEN DATABASE_URL="postgres://sandbox@127.0.0.1:5432/app" APP_ORIGIN="$PREVIEW_ORIGIN" PORT=8080 \
+    EMAIL_FROM="app${at}preview.invalid" PLATFORM_LOCAL_DIR="$HOME/platform" \
+    "$CARGO_TARGET_DIR/debug/app" &
+  backend=$!
+}
+start_backend
+built="$(git -C "$work" rev-parse HEAD)"
+
+# A checkpoint or an undo that changes the backend: rebuild it and restart
+# it, so the preview shows the server's new code too (the frontend's
+# development server reloads by itself). A failed build keeps the running
+# backend and is logged; the next commit tries again.
+refresh_backend() {
+  local head
+  head="$(git -C "$work" rev-parse HEAD 2> /dev/null)" || return 0
+  [ "$head" != "$built" ] || return 0
+  if git -C "$work" diff --quiet "$built" "$head" -- backend; then
+    built="$head"
+    return 0
+  fi
+  built="$head"
+  if (cd "$work/backend" && cargo build --offline --quiet 2> "$HOME/build.log"); then
+    kill "$backend" 2> /dev/null || true
+    wait "$backend" 2> /dev/null || true
+    start_backend
+    log "backend rebuilt"
+  else
+    log "backend rebuild failed; the previous backend keeps running" WARN
+  fi
+}
 
 # 4. The frontend's development server on the preview port.
 cd "$work/frontend"
@@ -96,9 +123,10 @@ done
 
 # 5. The coding agent (decision 0044). It owns git in the working copy:
 #    it commits and pushes checkpoints and brings in commits added outside
-#    the sandbox, such as an undo (decision 0043); the development servers
-#    reload changed files by themselves. Its rules and protected paths come
-#    from this image, not from the repository.
+#    the sandbox, such as an undo (decision 0043); the frontend's
+#    development server reloads changed files by itself, and the backend is
+#    rebuilt after each commit that changes it (refresh_backend). Its rules
+#    and protected paths come from this image, not from the repository.
 runner() {
   # NODE_USE_ENV_PROXY: Node's built-in fetch uses HTTPS_PROXY only with
   # it, and the egress proxy is the sandbox's only way out.
@@ -114,6 +142,7 @@ restarts=0
 # ends or idles. The agent exits by itself when the session has ended.
 while kill -0 "$backend" 2> /dev/null && kill -0 "$frontend" 2> /dev/null; do
   sleep 5
+  refresh_backend
   if ! kill -0 "$agent" 2> /dev/null; then
     if wait "$agent"; then
       log "session ended"

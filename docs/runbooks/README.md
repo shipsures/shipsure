@@ -10,3 +10,4 @@ One runbook per alarm and per manual procedure. Every alarm links to its runbook
 | [`sandboxes.md`](sandboxes.md) | A builder preview does not start, a sandbox cannot reach a registry, or every sandbox must stop (decision 0041) |
 | [`alarms.md`](alarms.md) | A platform alarm fired (decision 0031); one section per alarm |
 | [`model-proxy.md`](model-proxy.md) | The agent does not answer, AI work is paused, model spend or prices need a change (decisions 0044, 0045) |
+| [`evaluation.md`](evaluation.md) | Run the evaluation suite or spike S1, read its results, add a case (decision 0047) |
