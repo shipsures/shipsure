@@ -366,7 +366,7 @@ describe("prompts", () => {
     );
     expect(instructions("R", "en")).toContain("(English if unsure)");
     expect(instructions("R", "sv")).toContain("never retry a refused write");
-    expect(instructions("R", "sv")).toContain("at most 25 tool steps per request");
+    expect(instructions("R", "sv")).toContain("at most 60 tool steps per request");
     expect(
       history([
         { id: "1", author: "customer", content: "a", created_at: "" },

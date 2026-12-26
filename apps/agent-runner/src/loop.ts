@@ -1,8 +1,8 @@
 // Loop detection (decision 0044 §3): the same tool call three times in a
-// row, the same failing test three times, or 25 tool steps for one request
-// stop the agent, and the customer is asked a plain-language question.
+// row, the same failing test three times, or 60 tool steps for one request
+// (decision 0048; was 25) stop the agent, and the customer is told why.
 
-export const MAX_STEPS = 25;
+export const MAX_STEPS = 60;
 export const MAX_REPEATS = 3;
 
 export type StopReason = "steps" | "repeated-call" | "repeated-failure";

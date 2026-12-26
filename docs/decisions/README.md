@@ -84,6 +84,7 @@ Each option and why it was not chosen.
 | [0045](0045-model-proxy.md) | The model proxy: platform VPC behind its own CloudFront, a per-session credential, redaction, budgets and the USD 5 monthly cap | Accepted (PR #76) |
 | [0046](0046-waf-scope-for-the-model-proxy.md) | The WAF's body rules skip the model proxy's host; the proxy guards those bodies itself | Accepted (PR #81) |
 | [0047](0047-evaluation-suite.md) | The evaluation suite and spike S1: cases through the real builder on staging, results per run in S3, within the USD 5 cap | Proposed |
+| [0048](0048-agent-step-limit.md) | The agent's step limit: 60 tool steps per request (was 25 in 0044) | Accepted |
 
 ## Open owner decisions
 

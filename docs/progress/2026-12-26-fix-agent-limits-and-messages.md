@@ -20,9 +20,11 @@ Found by the owner testing the builder on staging (session of 2026-12-26, a Next
 
 ## Checked
 
-- agent-runner: lint, typecheck, prettier and 52 tests pass, including a new one that reproduces the session: three refused writes to `platform.yaml` end in the protected-file message, and the log names `write_file`.
+- agent-runner: lint, typecheck, prettier and 51 tests pass, including a new one that reproduces the session: three refused writes to `platform.yaml` end in the protected-file message, and the log names `write_file`.
+
+- **The step limit is 60 tool steps per request** (was 25): decision 0048, approved by the owner on 2026-12-26 ("Raise to 60"). It amends 0044 §3; the runbook, TM-025 and the decision index say so.
+- **Merge timing** (owner, 2026-12-26): merge after the owner's testing on the kept staging, because the merge's deploy runs the evaluation suite again and tears staging down.
 
 ## Not changed (owner decisions)
 
-- **The step limit** (25 per request, decision 0044 §3).
 - **New database tables in Phase 1:** migrations are protected, so a Phase 1 app cannot add tables.
