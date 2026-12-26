@@ -67,6 +67,12 @@ pub const MAX_TECHNICAL_SUMMARY_CHARS: usize = 2000;
 /// How long a database check may take before the call is refused.
 pub const DB_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// The User-Agent on the proxy's own calls to the worker.
+pub const USER_AGENT: &str = concat!("shipsure-model-proxy/", env!("CARGO_PKG_VERSION"));
+
+const FORWARDED_FOR: &str = "x-forwarded-for";
+const MAX_FORWARDED_FOR_BYTES: usize = 1024;
+
 /// The proxy's settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -742,12 +748,23 @@ async fn git_token<M: Models + 'static>(
         Ok(c) => c,
         Err(res) => return *res,
     };
-    let sent = proxy
+    // The load balancer's WAF refuses requests without a User-Agent and
+    // rate-limits by X-Forwarded-For: pass on the chain the load balancer
+    // gave us, so the limit still counts the sandbox's own address.
+    let mut request = proxy
         .client
         .post(&proxy.settings.worker_git_token_url)
         .bearer_auth(&caller.token)
-        .send()
-        .await;
+        .header("user-agent", USER_AGENT);
+    if let Some(chain) = req
+        .headers()
+        .get(FORWARDED_FOR)
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| v.len() <= MAX_FORWARDED_FOR_BYTES)
+    {
+        request = request.header(FORWARDED_FOR, chain);
+    }
+    let sent = request.send().await;
     let res = match sent {
         Ok(r) => r,
         Err(error) => {
