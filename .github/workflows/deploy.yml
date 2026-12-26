@@ -350,6 +350,8 @@ jobs:
           role-to-assume: ${{ secrets.AWS_CI_DEPLOY_ROLE_ARN }}
           aws-region: eu-north-1
           mask-aws-account-id: true
+      - name: Services stayed healthy
+        run: bash ../../../scripts/runtime-health-check.sh outputs.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Rollback drill (broken api revision)
         run: bash ../../../scripts/runtime-rollback-drill.sh outputs.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Smoke test after the rollback
