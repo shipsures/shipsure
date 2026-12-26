@@ -578,8 +578,13 @@ resource "aws_lb_target_group" "egress" {
   vpc_id               = data.aws_vpc.sandbox.id
   deregistration_delay = 15
 
+  # HTTP on the proxy's own /healthz: a bare TCP check opens and closes a
+  # connection without a request, which the proxy logged as a refused
+  # request twice every ten seconds (staging, 2026-12-26).
   health_check {
-    protocol            = "TCP"
+    protocol            = "HTTP"
+    path                = "/healthz"
+    matcher             = "200"
     interval            = 10
     healthy_threshold   = 2
     unhealthy_threshold = 2

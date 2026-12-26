@@ -259,6 +259,10 @@ locals {
         { name = "AWS_REGION", value = local.region },
         { name = "GITHUB_WEBHOOK_SECRET_ID", value = lookup(var.base.github_secret_arns, "github-webhook", "") },
         { name = "PREVIEW_ORIGIN", value = local.preview_origin },
+        # Fargate sets HOSTNAME to the task's own name, and the Next.js
+        # server listens only on that address; the container health check
+        # calls 127.0.0.1, so listen on every address as the image intends.
+        { name = "HOSTNAME", value = "0.0.0.0" },
       ], local.otel_env)
       secrets = [
         { name = "DB_PASSWORD", valueFrom = local.secret_arns["db-app"] },

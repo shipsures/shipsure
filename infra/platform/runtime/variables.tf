@@ -64,3 +64,9 @@ variable "github_repository" {
   type        = string
   default     = "shipsures/shipsure"
 }
+
+variable "agent_model" {
+  description = "The model the alias `agent` maps to. Null keeps the module's default; the evaluation suite sets it per run (decision 0047)."
+  type        = string
+  default     = null
+}
