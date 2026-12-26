@@ -89,6 +89,9 @@ variable "agent_model" {
   description = "The model the alias `agent` maps to (M1.9 chooses it in its own note)."
   type        = string
   default     = "qwen.qwen3-coder-480b-a35b-v1:0"
+  # A caller passing null gets the default (the root layer does unless the
+  # evaluation suite sets a model).
+  nullable = false
 
   validation {
     condition     = contains(["qwen.qwen3-coder-480b-a35b-v1:0", "mistral.devstral-2-123b", "deepseek.v3.2"], var.agent_model)

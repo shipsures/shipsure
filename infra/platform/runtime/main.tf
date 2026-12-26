@@ -44,6 +44,7 @@ module "runtime" {
   environment       = var.environment
   images            = var.images
   github_repository = var.github_repository
+  agent_model       = var.agent_model
   base = {
     kms_key_arn      = data.terraform_remote_state.base.outputs.kms_key_arn
     queue_url        = data.terraform_remote_state.base.outputs.queue_url
