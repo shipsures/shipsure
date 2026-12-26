@@ -28,3 +28,10 @@ Found by the owner testing the builder on staging (session of 2026-12-26, a Next
 ## Not changed (owner decisions)
 
 - **New database tables in Phase 1:** migrations are protected, so a Phase 1 app cannot add tables.
+
+## Also in this pull request: the web health fix, in the right container
+
+- **#84 put `HOSTNAME=0.0.0.0` on the api container, not on web:** the edit matched the first `PREVIEW_ORIGIN` line in `compute.tf`, which is the api's.
+- **The new deploy step caught it** on the next staging run (52014368399): `FAIL web: rollout FAILED`, `FAIL web: container web unhealthy`. The browser tests had passed. The web task's environment had no `HOSTNAME`, and Next.js again listened only on the task's own name.
+- **The run** failed at that step, skipped the evaluation and destroyed the environment, as designed.
+- **The setting is now on the web container.** The api ignores `HOSTNAME`, because it binds `BIND_ADDR`.
