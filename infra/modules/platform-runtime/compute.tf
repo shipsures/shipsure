@@ -259,10 +259,6 @@ locals {
         { name = "AWS_REGION", value = local.region },
         { name = "GITHUB_WEBHOOK_SECRET_ID", value = lookup(var.base.github_secret_arns, "github-webhook", "") },
         { name = "PREVIEW_ORIGIN", value = local.preview_origin },
-        # Fargate sets HOSTNAME to the task's own name, and the Next.js
-        # server listens only on that address; the container health check
-        # calls 127.0.0.1, so listen on every address as the image intends.
-        { name = "HOSTNAME", value = "0.0.0.0" },
       ], local.otel_env)
       secrets = [
         { name = "DB_PASSWORD", valueFrom = local.secret_arns["db-app"] },
@@ -366,6 +362,10 @@ locals {
         { name = "COGNITO_DOMAIN", value = var.base.cognito_domain },
         # The builder frames previews from here (frame-src; decision 0043).
         { name = "PREVIEW_ORIGIN", value = local.preview_origin },
+        # Fargate sets HOSTNAME to the task's own name, and the Next.js
+        # server listens only on that address; the container health check
+        # calls 127.0.0.1, so listen on every address as the image intends.
+        { name = "HOSTNAME", value = "0.0.0.0" },
       ], local.otel_env)
       healthCheck = { command = ["/usr/local/bin/node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval = 30, timeout = 5, retries = 3, startPeriod = 10 }
     })

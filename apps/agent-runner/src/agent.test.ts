@@ -202,6 +202,35 @@ describe("the agent", () => {
     });
   });
 
+  it("says a protected file is the reason when the same refused write repeats", async () => {
+    const { proxy, guard, context } = setup();
+    const write = (n: number) =>
+      call(`p${String(n)}`, "write_file", { path: "platform.yaml", content: "payments: {}\n" });
+    const model = new MockLanguageModelV4({ doStream: [write(1), write(2), write(3)] });
+    const lines: unknown[] = [];
+    const outcome = await handleRequest({
+      model,
+      budget: { limit: null },
+      guard,
+      rules: "",
+      language: "en",
+      chat: chat("add payments"),
+      context,
+      log: (message, fields) => lines.push({ message, ...fields }),
+    });
+    expect(outcome).toEqual({ kind: "stopped", reason: "repeated-call" });
+    expect(lines).toContainEqual({
+      message: "agent stopped",
+      reason: "repeated-call",
+      tool: "write_file",
+      protected_refused: true,
+    });
+    expect(proxy.calls[0]?.body).toEqual({
+      content: MESSAGES.en.stopped_protected,
+      client_key: "msg_1-reply",
+    });
+  });
+
   it("takes the model's plain text as its reply", async () => {
     const { proxy, guard, context } = setup();
     const model = new MockLanguageModelV4({
@@ -336,6 +365,8 @@ describe("prompts", () => {
       "language of their latest message (Swedish if unsure)",
     );
     expect(instructions("R", "en")).toContain("(English if unsure)");
+    expect(instructions("R", "sv")).toContain("never retry a refused write");
+    expect(instructions("R", "sv")).toContain("at most 60 tool steps per request");
     expect(
       history([
         { id: "1", author: "customer", content: "a", created_at: "" },

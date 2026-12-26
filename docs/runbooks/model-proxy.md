@@ -23,7 +23,7 @@ Git tokens: the sandbox asks `POST /v1/session/git-token`; the proxy forwards it
    - `session check failed` or `spend check failed`: the database did not answer; every call is refused (fail closed).
    - `model call failed`: Bedrock could not be reached or refused. `AccessDeniedException` means the task role or the runtime boundary lacks the model: the deploy's "Model proxy check" shows which.
    - `model budget exhausted` with `limit`: see below.
-4. **The runner stopped itself:** `agent stopped` with `reason` `steps` (25 tool steps), `repeated-call` or `repeated-failure`. The customer got a plain question; this is expected behaviour.
+4. **The runner stopped itself:** `agent stopped` with `reason` `steps` (60 tool steps, decision 0048), `repeated-call` or `repeated-failure`. The customer got a plain question; this is expected behaviour.
 5. **A checkpoint is missing:** the worker logs `reported checkpoint is not the branch head; not recorded` when the pushed commit was not the head when it checked. The change is still on the branch.
 
 ## AI work is paused (budgets)

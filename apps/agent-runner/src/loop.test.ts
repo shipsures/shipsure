@@ -26,7 +26,7 @@ describe("loop detection (0044 §3)", () => {
     expect(g.stopped).toBeNull();
   });
 
-  it("stops after 25 steps", () => {
+  it("stops after 60 steps", () => {
     const g = new LoopGuard();
     for (let i = 0; i < MAX_STEPS - 1; i++) g.call("x", { i });
     expect(g.stopped).toBeNull();

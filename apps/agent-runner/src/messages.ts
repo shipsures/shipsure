@@ -15,9 +15,11 @@ export const MESSAGES = {
     budget_platform:
       "AI-arbetet är pausat för alla just nu: månadens AI-budget är slut. Det fortsätter nästa månad.",
     stopped_steps:
-      "Jag har arbetat länge med det här utan att bli klar. Kan du beskriva lite närmare vad du vill uppnå, eller dela upp det i ett mindre steg?",
+      "Det här blev för stort för en enda förfrågan, så jag hann inte bli klar. Inget har sparats ännu. Be gärna om en del i taget, till exempel en sida eller en funktion.",
     stopped_repeated:
       "Jag kommer inte vidare: samma sak misslyckas om och om igen. Kan du beskriva lite närmare hur det ska fungera?",
+    stopped_protected:
+      "Det här kräver en ändring i appens grundinställningar eller databas, och sådana ändringar går inte att göra ännu: de måste godkännas av en granskare, och den funktionen finns inte än. Inget har sparats. Jag kan bygga det som går utan den ändringen, om du vill.",
     unavailable: "AI-tjänsten svarar inte just nu. Försök igen om en liten stund.",
     failed: "Något gick fel när jag arbetade med det här. Inget har ändrats. Försök gärna igen.",
   },
@@ -29,9 +31,11 @@ export const MESSAGES = {
     budget_platform:
       "AI work is paused for everyone right now: this month's AI budget is used up. It continues next month.",
     stopped_steps:
-      "I have worked on this for a long time without finishing. Could you describe a bit more what you want, or split it into a smaller step?",
+      "This was too big for one request, so I did not finish. Nothing has been saved yet. Please ask for one part at a time, for example one page or one feature.",
     stopped_repeated:
       "I am stuck: the same thing keeps failing. Could you describe a bit more how it should work?",
+    stopped_protected:
+      "This needs a change to the app's basic settings or its database, and such changes are not possible yet: a reviewer must approve them, and that is not available yet. Nothing has been saved. I can build what works without that change, if you like.",
     unavailable: "The AI service is not answering right now. Please try again in a little while.",
     failed: "Something went wrong while I worked on this. Nothing was changed. Please try again.",
   },
@@ -49,6 +53,13 @@ export function budgetMessage(language: Language, limit: string): string {
   return message(language, "budget_platform");
 }
 
-export function stopMessage(language: Language, reason: StopReason): string {
-  return message(language, reason === "steps" ? "stopped_steps" : "stopped_repeated");
+/** What the customer hears when the loop stopped. A repeat after a refused
+ * protected file says so, instead of asking the customer to explain more. */
+export function stopMessage(
+  language: Language,
+  reason: StopReason,
+  protectedRefused = false,
+): string {
+  if (reason === "steps") return message(language, "stopped_steps");
+  return message(language, protectedRefused ? "stopped_protected" : "stopped_repeated");
 }

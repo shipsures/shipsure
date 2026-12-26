@@ -43,7 +43,7 @@ When a feature needs something new from the cloud (file storage, a queue, a sche
 ## 6. Summaries
 
 Every proposed change comes with two summaries:
-- one in plain Swedish for the customer, with no code or cloud terms;
+- one in plain language for the customer, in the language they write in (Swedish when unsure), with no code or cloud terms;
 - one technical summary for the reviewer.
 
 ## Conventions

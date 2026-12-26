@@ -44,7 +44,7 @@ Checked on the npm registry on 2026-12-24:
    - **Checkpoints.**
      - After each step that changed files, it runs the template's tests.
      - Only when they pass, it commits and pushes to `work/<session>`, and reports the checkpoint with two summaries: one in plain Swedish (or English) for the customer, and one technical for a reviewer.
-   - **Loop detection.** The same failing test or the same tool call three times in a row, or 25 tool steps for one request, stops the loop. The runner then asks the customer a plain-language question.
+   - **Loop detection.** The same failing test or the same tool call three times in a row, or 25 tool steps for one request, stops the loop. *(Amended by [0048](0048-agent-step-limit.md): 60 steps.)* The runner then asks the customer a plain-language question.
    - **Budgets.** A budget refusal from the proxy stops work, and the customer is told in plain language (0045).
 
 ## Consequences

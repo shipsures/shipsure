@@ -13,7 +13,7 @@ Dev and staging run only when needed (decision 0025). The base layer (data, imag
 
 The run builds the three images once, scans them (fails on high or critical), pushes them to the dev registry, signs them by digest (decision 0028), verifies the signatures, applies the runtime layer with those digests, runs the database migration task, waits for stable services, runs `scripts/smoke-test.sh` against the public address, sends a ping through the queue, runs the Playwright sign-in test with a temporary test user, checks that every service's rollout completed and no container is unhealthy (`scripts/runtime-health-check.sh`), and deploys a deliberately broken api revision to prove the automatic rollback. The address is in the run summary.
 
-A failed or cancelled run is always destroyed.
+A failed or cancelled run is always destroyed. **Cancelling any deploy run destroys the environment, even one that another run is keeping up** (they share it): the destroy job runs whenever `deploy` did not succeed, and a cancelled `deploy` counts. To keep staging up after a merge, let the merge's push deploy finish, then dispatch the kept run (2026-12-26: cancelling #84's push deploy tore down a kept staging that the owner was using).
 
 ## Destroy now
 

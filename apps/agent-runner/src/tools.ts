@@ -38,12 +38,17 @@ export interface ToolContext {
   readonly runner?: Runner;
   /** Set when the request is finished (a reply was posted). */
   finished: boolean;
+  /** Set when a write or delete of a protected file was refused. */
+  protectedRefused?: boolean;
   /** Set when the proxy said the session has ended. */
   ended?: boolean;
 }
 
-function refusal(e: unknown): { error: string } {
-  if (e instanceof PathError) return { error: e.message };
+function refusal(e: unknown, ctx?: ToolContext): { error: string } {
+  if (e instanceof PathError) {
+    if (ctx !== undefined && e.protectedPath) ctx.protectedRefused = true;
+    return { error: e.message };
+  }
   const code = (e as { code?: unknown }).code;
   if (code === "ENOENT") return { error: "no such file" };
   if (code === "EISDIR") return { error: "that is a directory" };
@@ -173,7 +178,7 @@ export function makeTools(ctx: ToolContext) {
             await writeFile(full, input.content);
             return { written: ctx.workspace.relative(input.path) };
           } catch (e) {
-            return refusal(e);
+            return refusal(e, ctx);
           }
         }),
     }),
@@ -189,7 +194,7 @@ export function makeTools(ctx: ToolContext) {
             await rm(full);
             return { deleted: ctx.workspace.relative(input.path) };
           } catch (e) {
-            return refusal(e);
+            return refusal(e, ctx);
           }
         }),
     }),

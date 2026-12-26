@@ -11,6 +11,14 @@ import { parse } from "yaml";
 
 export class PathError extends Error {
   override name = "PathError";
+
+  /** True when the path is valid but protected. */
+  readonly protectedPath: boolean;
+
+  constructor(message: string, options: { protectedPath?: boolean } = {}) {
+    super(message);
+    this.protectedPath = options.protectedPath ?? false;
+  }
 }
 
 /** The protected paths for a web kind, from `.platform/protected-paths.yaml`. */
@@ -127,7 +135,8 @@ export class Workspace {
     const rel = this.relative(input);
     if (this.isProtected(rel)) {
       throw new PathError(
-        `${rel} is protected: a reviewer must approve changes to it, which is not possible yet`,
+        `${rel} is protected and cannot be changed yet (a reviewer must approve such changes, and there are none yet). Do not try again: change the feature without it, or tell the customer what is not possible yet.`,
+        { protectedPath: true },
       );
     }
     return this.absolute(input);
