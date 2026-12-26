@@ -675,13 +675,18 @@ async fn git_tokens_come_from_the_worker_with_the_credential() {
             web::post().to(move |req: actix_web::HttpRequest| {
                 let seen = Arc::clone(&seen);
                 async move {
-                    let auth = req
-                        .headers()
-                        .get("authorization")
-                        .and_then(|v| v.to_str().ok())
-                        .unwrap_or("")
-                        .to_owned();
-                    seen.lock().unwrap().push(auth);
+                    let header = |name: &str| {
+                        req.headers()
+                            .get(name)
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("")
+                            .to_owned()
+                    };
+                    seen.lock().unwrap().extend([
+                        header("authorization"),
+                        header("user-agent"),
+                        header("x-forwarded-for"),
+                    ]);
                     HttpResponse::Ok()
                         .json(json!({"token": "fake", "expires_at": "2026-12-24T12:00:00Z"}))
                 }
@@ -703,7 +708,9 @@ async fn git_tokens_come_from_the_worker_with_the_credential() {
     .await;
     let res = test::call_service(
         &app,
-        post("/v1/session/git-token", Some(&expected), &json!({})).to_request(),
+        post("/v1/session/git-token", Some(&expected), &json!({}))
+            .insert_header(("x-forwarded-for", "203.0.113.7, 10.0.0.1"))
+            .to_request(),
     )
     .await;
     assert_eq!(res.status(), 200);
@@ -719,7 +726,11 @@ async fn git_tokens_come_from_the_worker_with_the_credential() {
     assert_eq!(body["token"], "fake");
     assert_eq!(
         seen.lock().unwrap().as_slice(),
-        [format!("Bearer {expected}")]
+        [
+            format!("Bearer {expected}"),
+            shipsure_model_proxy::USER_AGENT.to_owned(),
+            "203.0.113.7, 10.0.0.1".to_owned(),
+        ]
     );
     handle.stop(true).await;
 }
