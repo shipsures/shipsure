@@ -145,7 +145,10 @@ RUN go install go.opentelemetry.io/collector/cmd/builder@v0.167.0
 COPY infra/otel-collector/builder-config.yaml /build/builder-config.yaml
 RUN builder --config=/build/builder-config.yaml --ldflags="-s -w"
 COPY infra/otel-collector/config.yaml /build/config.yaml
-RUN AWS_REGION=eu-north-1 /build/out/otelcol-shipsure validate --config=/build/config.yaml
+# Placeholder credentials: the SigV4 extensions need some to start; nothing
+# is signed or sent during validation.
+RUN AWS_REGION=eu-north-1 AWS_ACCESS_KEY_ID=validate AWS_SECRET_ACCESS_KEY=validate \
+    /build/out/otelcol-shipsure validate --config=/build/config.yaml
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS collector
 COPY --from=collector-build /build/out/otelcol-shipsure /usr/local/bin/otelcol

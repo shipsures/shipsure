@@ -1416,7 +1416,11 @@ async fn builder_chat_checkpoints_undo_and_events() {
     assert_eq!(stored, 0);
 
     // Too long.
-    let res = atest::call_service(&srv, send("k3", "a".repeat(4001))).await;
+    let res = atest::call_service(
+        &srv,
+        send("k3", "a".repeat(shipsure_api::chat::MAX_MESSAGE_CHARS + 1)),
+    )
+    .await;
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
     let problem: Value = atest::read_body_json(res).await;
     assert_eq!(problem["type"], "urn:shipsure:problem:message-too-long");
