@@ -245,7 +245,9 @@ async function runCase(
   frontend: Frontend,
 ): Promise<Result> {
   const base = { id: c.id, kind, frontend, language: c.language };
-  const name = `E2E Eval ${c.id} ${frontend[0]} ${required("EVAL_RUN")}`;
+  // The whole frontend name: "static" and "server" share a first letter, and
+  // two projects with one name made the server cases fail before they began.
+  const name = `E2E Eval ${c.id} ${frontend} ${required("EVAL_RUN")}`;
   await page.goto(workspaceUrl);
   await createProject(page, name, frontend === "server");
   const session = await openBuilder(page, name);
@@ -343,11 +345,16 @@ async function recommendationCases(page: Page, workspaceUrl: string) {
     }
     await form.getByRole("button", { name: "Visa rekommendation" }).click();
     const expected = `Vi rekommenderar: ${rubric.options[c.recommend]?.name.sv ?? c.recommend}`;
+    // waitFor, not isVisible: isVisible ignores its timeout and answers at
+    // once, before the recommendation has arrived.
     const shown = await form
       .getByText(expected, { exact: true })
       .first()
-      .isVisible({ timeout: 10_000 })
-      .catch(() => false);
+      .waitFor({ state: "visible", timeout: 10_000 })
+      .then(
+        () => true,
+        () => false,
+      );
     results.push({
       id,
       kind: "recommendation",
