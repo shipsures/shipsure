@@ -25,7 +25,8 @@ thiserror = "=2.0.21"
 time = { version = "=0.3.55", features = ["serde"] }
 tokio = { version = "=1.54.2", features = ["macros", "rt-multi-thread", "signal", "time"] }
 tracing = "=0.1.45"
-tracing-actix-web = "=0.7.26"
+# Without its own error event: src/request_log.rs logs failed requests.
+tracing-actix-web = { version = "=0.7.26", default-features = false }
 tracing-subscriber = { version = "=0.3.24", features = ["json", "env-filter"] }
 uuid = { version = "=1.29.3", features = ["v4", "v7", "serde"] }
 

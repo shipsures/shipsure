@@ -61,9 +61,17 @@ log "repository cloned"
 
 # 3. The backend, from the prebuilt dependency cache (offline first).
 cd "$work/backend"
-cargo build --offline --quiet 2> "$HOME/build.log" || cargo build --quiet 2>> "$HOME/build.log" \
+# The JSON messages say which crates were compiled rather than taken from
+# the cache: the log line counts them and names the first few, so a cache
+# that stopped matching shows (it should be only `app`).
+cargo build --offline --message-format=json > "$HOME/build.json" 2> "$HOME/build.log" \
+  || cargo build --message-format=json > "$HOME/build.json" 2>> "$HOME/build.log" \
   || { tail -n 40 "$HOME/build.log" >&2; fail "backend build failed"; }
-log "backend built"
+compiled="$(grep '"reason":"compiler-artifact"' "$HOME/build.json" | grep -c '"fresh":false' || true)"
+names="$(grep '"reason":"compiler-artifact"' "$HOME/build.json" | grep '"fresh":false' \
+  | sed -n 's/.*"target":{[^}]*"name":"\([A-Za-z0-9_-]*\)".*/\1/p' | head -n 8 | tr '\n' ' ' | sed 's/ $//')"
+printf '{"level":"INFO","message":"backend built","session_id":"%s","seconds":%s,"compiled":%s,"compiled_crates":"%s"}\n' \
+  "$SESSION_ID" "$(( $(date +%s) - started ))" "${compiled:-0}" "$names"
 at="@"
 start_backend() {
   # The app's own processes never see the platform's credential.
@@ -105,7 +113,7 @@ pnpm install --offline --frozen-lockfile --reporter=silent || pnpm install --fro
 export BACKEND_URL="http://127.0.0.1:8080" NEXT_TELEMETRY_DISABLED=1
 if [ "$WEB_KIND" = server ]; then
   port=3000
-  env -u MODEL_TOKEN pnpm dev --hostname 0.0.0.0 &
+  env -u MODEL_TOKEN PREVIEW_DEV_HOST="${PREVIEW_ORIGIN#https://}" pnpm dev --hostname 0.0.0.0 &
 else
   port=5173
   env -u MODEL_TOKEN __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS="${PREVIEW_ORIGIN#https://}" pnpm dev --host 0.0.0.0 &

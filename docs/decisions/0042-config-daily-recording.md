@@ -18,7 +18,7 @@
 ## Decision
 
 1. **Daily recording.** AWS Config records with `recording_frequency = "DAILY"`: each changed resource at most once a day, not on every change (`infra/modules/account-baseline`, set in `infra/bootstrap/baselines.tf`).
-   - Network interfaces stay excluded.
+   - Network interfaces stay excluded. *(Amended by [0049](0049-config-records-lasting-resources.md): more resource types that only temporary environments create are excluded.)*
    - The nine managed rules (0029) keep running. Rules triggered by changes now see the daily record, so a non-compliant resource can go up to a day before it shows.
 2. **The real-time alerts stay as they are.** The CloudTrail-based EventBridge alerts (root sign-in, IAM and key changes, security groups open to the world) do not depend on Config.
 3. **Lifting the brake.** The owner lifts the brake by hand once the cause is understood (`infra/bootstrap/budgets.tf`):

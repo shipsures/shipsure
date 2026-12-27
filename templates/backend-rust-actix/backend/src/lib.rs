@@ -6,6 +6,7 @@ pub mod error;
 pub mod features;
 pub mod modules;
 pub mod platform;
+pub mod request_log;
 
 use std::{sync::Arc, time::Duration};
 
@@ -134,7 +135,7 @@ pub fn app(
                 .add((header::CACHE_CONTROL, "no-store"))
                 .add((header::REFERRER_POLICY, "same-origin")),
         )
-        .wrap(tracing_actix_web::TracingLogger::default())
+        .wrap(tracing_actix_web::TracingLogger::<request_log::RequestLog>::new())
         .route("/healthz", web::get().to(healthz))
         .configure(auth::configure)
         .configure(features::configure)

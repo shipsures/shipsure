@@ -177,6 +177,10 @@ RUN pnpm --filter @shipsure/agent-runner build \
 # patch, at the path the cache was built with. Extracted crate sources are
 # removed (Cargo extracts them again from its cache, offline) so the image
 # scan reads only the templates' own lockfiles. arm64 only (Fargate ARM64).
+# Debug builds keep line tables only, which compile and link faster than
+# full debug info: a session's first build took 122 of the 135 seconds to
+# the preview (2026-12-27). The cache and the sessions use the same
+# settings, so the cache still matches; start.sh logs what it compiled.
 FROM docker.io/library/node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS sandbox
 ARG RUSTUP_VERSION=1.29.4
 ARG RUSTUP_SHA256=d1a89ace81f633bc00a712e34a95fb4131609ac7f1f1719657742709b18116c7
@@ -185,6 +189,8 @@ ENV RUSTUP_HOME=/opt/rust/rustup \
     RUSTUP_TOOLCHAIN=1.100.1 \
     CARGO_TARGET_DIR=/opt/shipsure/target \
     CARGO_TERM_COLOR=never \
+    CARGO_PROFILE_DEV_DEBUG=line-tables-only \
+    CARGO_PROFILE_TEST_DEBUG=line-tables-only \
     NEXT_TELEMETRY_DISABLED=1 \
     CC=clang \
     CXX=clang++ \

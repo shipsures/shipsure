@@ -12,6 +12,9 @@ const config: NextConfig = {
   // This folder is the project, wherever it sits (an app repository's
   // frontend/, or the platform repository's templates/).
   outputFileTracingRoot: dirname(fileURLToPath(import.meta.url)),
+  // The builder's preview address, set only by the sandbox: the development
+  // server accepts its live updates from there. Builds ignore it.
+  ...(process.env.PREVIEW_DEV_HOST ? { allowedDevOrigins: [process.env.PREVIEW_DEV_HOST] } : {}),
   poweredByHeader: false,
   reactStrictMode: true,
   async headers() {

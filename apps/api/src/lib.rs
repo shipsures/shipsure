@@ -196,7 +196,9 @@ pub fn app(
         )
         .wrap(from_fn(authenticate))
         .wrap(from_fn(request_metrics))
-        .wrap(tracing_actix_web::TracingLogger::default())
+        .wrap(tracing_actix_web::TracingLogger::<
+            shipsure_telemetry::requests::RequestLog,
+        >::new())
         .configure(routes::configure)
         .default_service(web::to(|| async {
             Err::<actix_web::HttpResponse, _>(problem::ApiError::NotFound)

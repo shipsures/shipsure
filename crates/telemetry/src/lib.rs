@@ -13,6 +13,7 @@
 
 pub mod metrics;
 pub mod probe;
+pub mod requests;
 
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_otlp::{MetricExporter, SpanExporter, WithExportConfig as _};

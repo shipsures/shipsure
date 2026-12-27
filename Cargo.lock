@@ -2861,11 +2861,13 @@ dependencies = [
 name = "shipsure-telemetry"
 version = "0.0.0"
 dependencies = [
+ "actix-web",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "thiserror",
  "tracing",
+ "tracing-actix-web",
  "tracing-opentelemetry",
  "tracing-subscriber",
 ]

@@ -85,6 +85,7 @@ Each option and why it was not chosen.
 | [0046](0046-waf-scope-for-the-model-proxy.md) | The WAF's body rules skip the model proxy's host; the proxy guards those bodies itself | Accepted (PR #81) |
 | [0047](0047-evaluation-suite.md) | The evaluation suite and spike S1: cases through the real builder on staging, results per run in S3, within the USD 5 cap | Proposed |
 | [0048](0048-agent-step-limit.md) | The agent's step limit: 60 tool steps per request (was 25 in 0044) | Accepted |
+| [0049](0049-config-records-lasting-resources.md) | AWS Config records only lasting and security-relevant resources (amends 0042) | Accepted |
 
 ## Open owner decisions
 
