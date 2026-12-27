@@ -456,14 +456,14 @@ async fn an_answer_without_usage_is_metered_at_its_worst_case() {
     .await;
     assert_eq!(res.status(), 200);
     drop(test::read_body(res).await);
-    // The worst case: 3 input tokens (7 bytes of text) and 8,192 output tokens,
+    // The worst case: 3 input tokens (7 bytes of text) and 4,096 output tokens,
     // recorded by a task once the stream is gone.
     let mut tries = 0;
     while spent(&app_pool, &ws, &ses).await == 0 && tries < 50 {
         tokio::time::sleep(Duration::from_millis(100)).await;
         tries += 1;
     }
-    assert_eq!(spent(&app_pool, &ws, &ses).await, 2 + 14_746);
+    assert_eq!(spent(&app_pool, &ws, &ses).await, 2 + 7_373);
 }
 
 #[actix_web::test]
@@ -499,7 +499,8 @@ async fn budgets_refuse_calls_before_they_reach_the_model() {
         .to_request()
     };
 
-    // Alice's session is near its USD 1: the next worst case passes it.
+    // Alice's session is near its USD 1: the next worst case passes it
+    // (USD 0.0074 at 4,096 output tokens).
     db::record_usage(
         &app_pool,
         &wa,
@@ -507,7 +508,7 @@ async fn budgets_refuse_calls_before_they_reach_the_model() {
         ModelUsage {
             input_tokens: 1,
             output_tokens: 1,
-            input_cost: 990_000,
+            input_cost: 995_000,
             output_cost: 0,
         },
     )
