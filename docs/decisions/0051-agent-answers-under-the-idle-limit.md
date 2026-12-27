@@ -15,7 +15,7 @@
 ## Decision
 
 1. **At most 4,096 output tokens per model answer,** in the runner (`MAX_OUTPUT_TOKENS`) and at the proxy (`MAX_OUTPUT_TOKENS`, `infra/modules/platform-runtime/compute.tf`). That is at most about 46 seconds at the slowest measured speed.
-2. **The agent's instructions** ask for files of at most about 250 lines and say that an answer over about 4,000 tokens is cut off.
+2. **The agent's instructions** ask for files of at most about 250 lines and say that an answer over about 4,000 tokens is cut off. *(Amended by [0053](0053-agent-edits-files-in-parts.md): existing files are changed with `edit_file`, long files are written in parts.)*
 3. **A dropped connection is not the end of the request.** The runner goes back to the model with the cut-off note, at most twice per request, as for an answer cut off at the limit. The work earlier tools wrote stays.
 
 ## Consequences

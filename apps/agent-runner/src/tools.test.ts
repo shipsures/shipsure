@@ -1,4 +1,4 @@
-import { existsSync, symlinkSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 
 import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
@@ -124,11 +124,54 @@ describe("file tools", () => {
     expect(outputs[4]).toEqual({ error: "that is not a file" });
   });
 
+  it("edit part of a file and write a long file in parts", async () => {
+    const { r, outputs } = await results(
+      [
+        [
+          "edit_file",
+          { path: "frontend/page.tsx", old_text: "Hej", new_text: "Hej och välkommen" },
+        ],
+        ["edit_file", { path: "frontend/page.tsx", old_text: "saknas", new_text: "x" }],
+        ["edit_file", { path: "frontend/twice.txt", old_text: "a", new_text: "b" }],
+        ["edit_file", { path: "frontend/nothing.txt", old_text: "a", new_text: "b" }],
+        ["edit_file", { path: "backend/src/modules/auth.rs", old_text: "auth", new_text: "x" }],
+        ["write_file", { path: "frontend/long.ts", content: "export const a = 1;\n" }],
+        ["append_to_file", { path: "frontend/long.ts", content: "export const b = 2;\n" }],
+        ["append_to_file", { path: "frontend/new/part.ts", content: "export {};\n" }],
+        ["append_to_file", { path: "backend/src/modules/auth.rs", content: "// x\n" }],
+        ["append_to_file", { path: "frontend/long.ts", content: "a".repeat(MAX_WRITE_BYTES) }],
+      ],
+      {
+        "frontend/page.tsx": "<h1>Hej</h1>\n",
+        "frontend/twice.txt": "a a\n",
+        "backend/src/modules/auth.rs": "// auth\n",
+      },
+    );
+    expect(outputs[0]).toEqual({ edited: "frontend/page.tsx" });
+    expect(readFileSync(join(r.root, "frontend/page.tsx"), "utf8")).toBe(
+      "<h1>Hej och välkommen</h1>\n",
+    );
+    expect(outputs[1]).toEqual({ error: expect.stringContaining("not found") as unknown });
+    expect(outputs[2]).toEqual({ error: expect.stringContaining("more than once") as unknown });
+    expect(outputs[3]).toEqual({ error: "no such file" });
+    expect(outputs[4]).toMatchObject({ error: expect.stringContaining("protected") as unknown });
+    expect(outputs[6]).toEqual({ appended: "frontend/long.ts" });
+    expect(readFileSync(join(r.root, "frontend/long.ts"), "utf8")).toBe(
+      "export const a = 1;\nexport const b = 2;\n",
+    );
+    expect(outputs[7]).toEqual({ appended: "frontend/new/part.ts" });
+    expect(outputs[8]).toMatchObject({ error: expect.stringContaining("protected") as unknown });
+    expect(readFileSync(join(r.root, "backend/src/modules/auth.rs"), "utf8")).toBe("// auth\n");
+    expect(outputs[9]).toEqual({ error: "the file is too large" });
+  });
+
   it("refuse to follow a link out of the app", async () => {
     const { outputs } = await results(
       [
         ["read_file", { path: "frontend/etc/hosts" }],
         ["write_file", { path: "frontend/etc/evil", content: "x" }],
+        ["append_to_file", { path: "frontend/etc/evil", content: "x" }],
+        ["edit_file", { path: "frontend/etc/hosts", old_text: "localhost", new_text: "x" }],
       ],
       {},
       (root) => {
@@ -137,6 +180,8 @@ describe("file tools", () => {
     );
     expect(outputs[0]).toEqual({ error: "the path leads outside the app" });
     expect(outputs[1]).toEqual({ error: "the path leads outside the app" });
+    expect(outputs[2]).toEqual({ error: "the path leads outside the app" });
+    expect(outputs[3]).toEqual({ error: "the path leads outside the app" });
   });
 
   it("finish without changes just replies", async () => {

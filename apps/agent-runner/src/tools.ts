@@ -2,7 +2,7 @@
 // copy. Everything a tool returns is data for the model, never
 // instructions (TM-002). There is no shell and no network tool.
 
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { tool } from "ai";
@@ -58,6 +58,8 @@ const TOOL_ACTIVITY: Record<string, ActivityKind | undefined> = {
   read_file: "reading",
   search_files: "reading",
   write_file: "changing",
+  edit_file: "changing",
+  append_to_file: "changing",
   delete_file: "changing",
   run_command: "checking",
   finish_change: "checking",
@@ -202,6 +204,68 @@ export function makeTools(ctx: ToolContext) {
             return refusal(e, ctx);
           }
         }),
+    }),
+
+    edit_file: tool({
+      description:
+        "Change part of an existing text file: replaces old_text, which must appear exactly once, with new_text. Use it instead of rewriting a large file. Protected files cannot be changed.",
+      inputSchema: z.object({
+        path: z.string().min(1).max(300),
+        old_text: z.string().min(1),
+        new_text: z.string(),
+      }),
+      execute: (input) =>
+        counted(
+          "edit_file",
+          { path: input.path, old: input.old_text, size: input.new_text.length },
+          async () => {
+            try {
+              const full = ctx.workspace.writable(input.path);
+              const text = await readFile(full, "utf8");
+              const first = text.indexOf(input.old_text);
+              if (first < 0) return { error: "old_text was not found; read the file again" };
+              if (text.indexOf(input.old_text, first + 1) >= 0) {
+                return { error: "old_text appears more than once; include more lines around it" };
+              }
+              const next =
+                text.slice(0, first) + input.new_text + text.slice(first + input.old_text.length);
+              if (Buffer.byteLength(next) > MAX_WRITE_BYTES)
+                return { error: "the file is too large" };
+              await writeFile(full, next);
+              return { edited: ctx.workspace.relative(input.path) };
+            } catch (e) {
+              return refusal(e, ctx);
+            }
+          },
+        ),
+    }),
+
+    append_to_file: tool({
+      description:
+        "Add text to the end of a file, creating it if needed. Write a large new file in parts: write_file with the first part, then append_to_file with the rest, one part per call. Protected files cannot be changed.",
+      inputSchema: z.object({ path: z.string().min(1).max(300), content: z.string().min(1) }),
+      execute: (input) =>
+        counted(
+          "append_to_file",
+          { path: input.path, size: input.content.length, start: input.content.slice(0, 200) },
+          async () => {
+            try {
+              const full = ctx.workspace.writable(input.path);
+              const size = await stat(full).then(
+                (s) => s.size,
+                () => 0,
+              );
+              if (size + Buffer.byteLength(input.content) > MAX_WRITE_BYTES) {
+                return { error: "the file is too large" };
+              }
+              await mkdir(dirname(full), { recursive: true });
+              await appendFile(full, input.content);
+              return { appended: ctx.workspace.relative(input.path) };
+            } catch (e) {
+              return refusal(e, ctx);
+            }
+          },
+        ),
     }),
 
     delete_file: tool({
