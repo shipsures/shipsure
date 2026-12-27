@@ -59,6 +59,7 @@ export function instructions(templateRules: string, language: Language): string 
     "- Write the full new content of a file with write_file. Add or update tests for what you change.",
     "- Use run_command to build and test. When the change is ready, call finish_change with a plain-language summary for the customer, a technical summary for a reviewer, and your reply.",
     "- If the request is unclear, or needs a protected file changed, call reply_to_customer with a short question or explanation instead.",
+    "- End every request with a tool: finish_change when you changed something, reply_to_customer otherwise. Never only say what you are about to do: call the tools in the same response.",
     "- Never write login, password, payment, email, SMS or upload code yourself: use the pre-built modules.",
     "",
     "What is possible today:",
@@ -85,6 +86,18 @@ export function history(chat: readonly ChatMessage[]): ModelMessage[] {
       ? { role: "user" as const, content: m.content }
       : { role: "assistant" as const, content: m.content },
   );
+}
+
+/** How often a reply that only announces work is sent back to the model. */
+export const MAX_NUDGES = 2;
+
+/** Sent back when the model answered in text that is not a question. */
+export const NUDGE =
+  "(From the platform, not the customer.) You replied without doing the work. Do it now with your tools and end with finish_change, or call reply_to_customer if you need to ask the customer something.";
+
+/** A reply that asks the customer something ends with a question mark. */
+function isQuestion(text: string): boolean {
+  return /[?？]\s*$/.test(text);
 }
 
 export type Outcome =
@@ -143,25 +156,42 @@ export async function handleRequest(o: RequestOptions): Promise<Outcome> {
     // Streamed, so bytes keep flowing through CloudFront and the load
     // balancer while the model writes (their idle limits are under a
     // minute; a long answer takes longer).
-    const result = await agent.stream({ messages: history(o.chat) });
-    let failure: { error: unknown } | null = null;
-    for await (const part of result.stream) {
-      if (part.type === "error") failure = { error: part.error };
+    let messages = history(o.chat);
+    for (let nudges = 0; ; nudges++) {
+      const result = await agent.stream({ messages });
+      let failure: { error: unknown } | null = null;
+      for await (const part of result.stream) {
+        if (part.type === "error") failure = { error: part.error };
+      }
+      if (o.context.ended === true) return { kind: "ended" };
+      if (failure !== null) return await failed(failure.error);
+      if (o.context.finished) return { kind: "finished" };
+      const stopped = o.guard.stopped;
+      if (stopped !== null) {
+        const refused = o.context.protectedRefused === true;
+        log("agent stopped", {
+          reason: stopped,
+          tool: o.guard.lastTool,
+          protected_refused: refused,
+        });
+        await say(stopMessage(o.language, stopped, refused));
+        return { kind: "stopped", reason: stopped };
+      }
+      // The model answered in text without a tool. A question, or the last
+      // try, is its reply. Otherwise it only announced the work ("let me
+      // check the files first") and ended its turn: send it back to work.
+      const text = (await result.text).trim();
+      if (text.length === 0 || isQuestion(text) || nudges >= MAX_NUDGES) {
+        await say(text.length > 0 ? text.slice(0, 4000) : message(o.language, "failed"));
+        return { kind: "answered" };
+      }
+      log("agent nudged", { nudges: nudges + 1 });
+      messages = [
+        ...messages,
+        ...(await result.responseMessages),
+        { role: "user" as const, content: NUDGE },
+      ];
     }
-    if (o.context.ended === true) return { kind: "ended" };
-    if (failure !== null) return await failed(failure.error);
-    if (o.context.finished) return { kind: "finished" };
-    const stopped = o.guard.stopped;
-    if (stopped !== null) {
-      const refused = o.context.protectedRefused === true;
-      log("agent stopped", { reason: stopped, tool: o.guard.lastTool, protected_refused: refused });
-      await say(stopMessage(o.language, stopped, refused));
-      return { kind: "stopped", reason: stopped };
-    }
-    // The model answered in text without a tool: that is its reply.
-    const text = (await result.text).trim();
-    await say(text.length > 0 ? text.slice(0, 4000) : message(o.language, "failed"));
-    return { kind: "answered" };
   } catch (e) {
     return failed(e);
   }

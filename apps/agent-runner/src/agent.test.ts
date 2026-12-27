@@ -266,6 +266,75 @@ describe("the agent", () => {
   });
 });
 
+function text(t: string) {
+  return {
+    stream: convertArrayToReadableStream([
+      { type: "stream-start" as const, warnings: [] },
+      { type: "text-start" as const, id: "t" },
+      { type: "text-delta" as const, id: "t", delta: t },
+      { type: "text-end" as const, id: "t" },
+      {
+        type: "finish" as const,
+        finishReason: { unified: "stop" as const, raw: "end_turn" },
+        usage,
+      },
+    ]),
+  };
+}
+
+describe("a reply that only announces the work", () => {
+  it("is sent back to the model, which then does the work", async () => {
+    const { proxy, guard, context } = setup();
+    const model = new MockLanguageModelV4({
+      doStream: [
+        text("Let me start by checking what files exist."),
+        call("c1", "read_file", { path: "frontend/index.html" }),
+        call("c2", "reply_to_customer", { message: "Done looking." }),
+      ],
+    });
+    const logs: string[] = [];
+    expect(
+      await handleRequest({
+        model,
+        budget: { limit: null },
+        guard,
+        rules: "",
+        language: "en",
+        chat: chat("Build a shop"),
+        context,
+        log: (m) => logs.push(m),
+      }),
+    ).toEqual({ kind: "finished" });
+    expect(logs).toContain("agent nudged");
+    expect(JSON.stringify(model.doStreamCalls[1]?.prompt)).toContain(
+      "You replied without doing the work",
+    );
+    expect(proxy.calls.map((c) => c.body)).toEqual([
+      { content: "Done looking.", client_key: "msg_1-reply" },
+    ]);
+  });
+
+  it("is sent as the reply after two nudges", async () => {
+    const { proxy, guard, context } = setup();
+    const model = new MockLanguageModelV4({
+      doStream: [text("I will do it."), text("I will do it now."), text("Soon.")],
+    });
+    expect(
+      await handleRequest({
+        model,
+        budget: { limit: null },
+        guard,
+        rules: "",
+        language: "en",
+        chat: chat("Build a shop"),
+        context,
+      }),
+    ).toEqual({ kind: "answered" });
+    expect(model.doStreamCalls).toHaveLength(3);
+    expect(proxy.calls[0]?.body).toEqual({ content: "Soon.", client_key: "msg_1-reply" });
+  });
+});
+
 describe("the model through the model proxy (0044 §2, 0045)", () => {
   it("calls only the alias at the proxy, with the session's credential", async () => {
     const { proxy, guard, context } = setup();
