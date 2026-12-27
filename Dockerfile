@@ -134,8 +134,9 @@ ENTRYPOINT ["/usr/local/bin/node", "apps/web/server.js"]
 
 # --- collector (OpenTelemetry sidecar, decision 0031) ----------------------
 # A minimal collector built with the OpenTelemetry Collector Builder from
-# infra/otel-collector/builder-config.yaml: OTLP receiver, batch and memory
-# limiter, OTLP/HTTP exporter, SigV4 signing, health check. AWS's ADOT image
+# infra/otel-collector/builder-config.yaml: OTLP receiver, memory limiter,
+# OTLP/HTTP exporter (which batches), SigV4 signing, health check. The build
+# validates config.yaml with the built binary, so a bad config fails here. AWS's ADOT image
 # carried 14 fixable high-severity findings on 2026-12-20. Static Go binary
 # on distroless "static", non-root, read-only root filesystem.
 FROM docker.io/library/golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS collector-build
@@ -143,6 +144,11 @@ ENV CGO_ENABLED=0 GOFLAGS=-trimpath
 RUN go install go.opentelemetry.io/collector/cmd/builder@v0.167.0
 COPY infra/otel-collector/builder-config.yaml /build/builder-config.yaml
 RUN builder --config=/build/builder-config.yaml --ldflags="-s -w"
+COPY infra/otel-collector/config.yaml /build/config.yaml
+# Placeholder credentials: the SigV4 extensions need some to start; nothing
+# is signed or sent during validation.
+RUN AWS_REGION=eu-north-1 AWS_ACCESS_KEY_ID=validate AWS_SECRET_ACCESS_KEY=validate \
+    /build/out/otelcol-shipsure validate --config=/build/config.yaml
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS collector
 COPY --from=collector-build /build/out/otelcol-shipsure /usr/local/bin/otelcol

@@ -48,7 +48,7 @@ All routes are under the workspace gate, editors and owners only.
 | `GET …/sessions/{id}/events` | Server-sent events: `session`, `message`, `checkpoint` | 30 connections a minute |
 
 Rules for messages:
-- A message is 1 to 4,000 characters. A longer one is refused with `urn:shipsure:problem:message-too-long`.
+- A message is 1 to 4,000 characters. A longer one is refused with `urn:shipsure:problem:message-too-long`. *(Amended by [0050](0050-long-chat-messages.md): 16,000 characters.)*
 - **Key-like text is refused before it is stored or logged.** The answer is 422 with `urn:shipsure:problem:secret-in-message`, and only the kind of key is logged (TM-006). The customer is told to replace the key and that keys will go into a secure field (Phase 2).
 - The detector is `shipsure_domain::secrets`. It covers:
   - known formats: AWS, GitHub, Stripe, Slack, Google, `sk-…` keys, private key blocks and JSON Web Tokens;

@@ -9,8 +9,10 @@ use std::path::{Path, PathBuf};
 use shipsure_github::File;
 
 /// Folders and files never copied into an app repository: build output,
-/// installed packages, local state, and the backend lockfile (it names the
-/// SDK by path; the first build writes a new one).
+/// installed packages and local state. The backend lockfile is copied, with
+/// the SDK pinned like `Cargo.toml`: without it every sandbox resolved the
+/// versions afresh and compiled all 78 crates instead of using the image's
+/// cache (2026-12-27).
 const SKIP_DIRS: &[&str] = &[
     "target",
     "node_modules",
@@ -19,12 +21,7 @@ const SKIP_DIRS: &[&str] = &[
     ".platform-local",
     ".git",
 ];
-const SKIP_FILES: &[&str] = &[
-    "backend/Cargo.lock",
-    ".DS_Store",
-    "tsconfig.tsbuildinfo",
-    "next-env.d.ts",
-];
+const SKIP_FILES: &[&str] = &[".DS_Store", "tsconfig.tsbuildinfo", "next-env.d.ts"];
 /// Largest template file (the lockfiles are the biggest).
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
@@ -107,6 +104,40 @@ fn read_tree(root: &Path) -> Result<Vec<File>, TemplateError> {
     Ok(out)
 }
 
+/// A full git commit id.
+fn is_commit(id: &str) -> bool {
+    id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Give the lockfile's SDK entry the git source the repository's
+/// `Cargo.toml` names, so `cargo build --locked` accepts it. Without a commit
+/// (the SDK follows `main`) the entry stays as it is; the first build then
+/// pins it.
+fn pin_sdk_in_lock(file: &mut File, commit: &str) -> Result<(), TemplateError> {
+    const WHAT: &str = "backend/Cargo.lock";
+    let text = std::str::from_utf8(&file.bytes).map_err(|_| TemplateError::Shape(WHAT))?;
+    let entry = "name = \"shipsure-sdk\"\nversion = \"";
+    if text.matches(entry).count() != 1 {
+        return Err(TemplateError::Shape(WHAT));
+    }
+    let start = text.find(entry).ok_or(TemplateError::Shape(WHAT))?;
+    let version_end = text[start + entry.len()..]
+        .find('\n')
+        .map(|i| start + entry.len() + i + 1)
+        .ok_or(TemplateError::Shape(WHAT))?;
+    if text[version_end..].starts_with("source = ") {
+        return Err(TemplateError::Shape(WHAT));
+    }
+    let source =
+        format!("source = \"git+https://github.com/shipsures/shipsure?rev={commit}#{commit}\"\n");
+    let mut out = String::with_capacity(text.len() + source.len());
+    out.push_str(&text[..version_end]);
+    out.push_str(&source);
+    out.push_str(&text[version_end..]);
+    file.bytes = out.into_bytes();
+    Ok(())
+}
+
 fn replace_once(
     file: &mut File,
     from: &str,
@@ -168,10 +199,11 @@ impl Templates {
                     let title = spec.name.replace(['\r', '\n'], " ");
                     replace_once(file, "# my-app\n", &format!("# {title}\n"), "README.md")?;
                 }
+                "backend/Cargo.lock" if is_commit(&spec.template_commit) => {
+                    pin_sdk_in_lock(file, &spec.template_commit)?;
+                }
                 "backend/Cargo.toml" => {
-                    let pin = if spec.template_commit.len() == 40
-                        && spec.template_commit.bytes().all(|b| b.is_ascii_hexdigit())
-                    {
+                    let pin = if is_commit(&spec.template_commit) {
                         format!("rev = \"{}\"", spec.template_commit)
                     } else {
                         "branch = \"main\"".to_owned()
@@ -273,8 +305,16 @@ mod tests {
             ] {
                 assert!(!format!("/{}", f.path).contains(skipped), "{}", f.path);
             }
-            assert_ne!(f.path, "backend/Cargo.lock");
         }
+        // The lockfile comes along, with the SDK pinned to the same commit.
+        let lock = text(&files, "backend/Cargo.lock");
+        assert_eq!(
+            lock.matches(&format!(
+                "name = \"shipsure-sdk\"\nversion = \"0.1.0\"\nsource = \"git+https://github.com/shipsures/shipsure?rev={commit}#{commit}\"\n"
+            ))
+            .count(),
+            1
+        );
     }
 
     #[test]
@@ -286,6 +326,8 @@ mod tests {
         assert!(files.iter().any(|f| f.path == "frontend/lib/session.ts"));
         assert!(files.iter().any(|f| f.path == "frontend/Dockerfile"));
         assert!(text(&files, "backend/Cargo.toml").contains("branch = \"main\""));
+        // Following main, the lockfile's SDK entry is left for the first build.
+        assert!(!text(&files, "backend/Cargo.lock").contains("shipsures/shipsure?"));
         assert!(templates().compose(&spec("mobile", "unknown")).is_err());
     }
 

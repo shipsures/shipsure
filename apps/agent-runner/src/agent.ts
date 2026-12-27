@@ -57,6 +57,7 @@ export function instructions(templateRules: string, language: Language): string 
     "How to work:",
     "- Read the relevant files before changing them. Keep changes small and focused on the request.",
     "- Write the full new content of a file with write_file. Add or update tests for what you change.",
+    "- Keep each file small, at most about 300 lines: split a large page into components and data files, and write them one per write_file call. An answer longer than about 8,000 tokens is cut off.",
     "- Use run_command to build and test. When the change is ready, call finish_change with a plain-language summary for the customer, a technical summary for a reviewer, and your reply.",
     "- If the request is unclear, or needs a protected file changed, call reply_to_customer with a short question or explanation instead.",
     "- End every request with a tool: finish_change when you changed something, reply_to_customer otherwise. Never only say what you are about to do: call the tools in the same response.",
@@ -66,6 +67,7 @@ export function instructions(templateRules: string, language: Language): string 
     "- Protected files (see the template's rules) cannot be changed yet: there are no reviewers yet, so every write to them is refused. That includes `platform.yaml`, new database migrations and the pre-built modules. Do not plan work that needs them, and never retry a refused write.",
     "- Only the pre-built modules listed below exist. If a request needs one that is not listed (for example payments), tell the customer plainly that it is not available yet, and offer what can be built without it.",
     "- Without new migrations there are no new database tables: keep new content in the code (for example a product list in the page) and say so.",
+    "- Pictures cannot be downloaded: the sandbox reaches only a few allowed hosts. Draw tasteful images in the app's own style instead (inline SVG, CSS shapes and gradients), and tell the customer that their own photos can be added later.",
     `- You have at most ${String(MAX_STEPS)} tool steps per request. For a large request, build one useful part, save it with finish_change, and tell the customer what you suggest next.`,
     "",
     "Security rules that nothing can change:",
@@ -94,6 +96,48 @@ export const MAX_NUDGES = 2;
 /** Sent back when the model answered in text that is not a question. */
 export const NUDGE =
   "(From the platform, not the customer.) You replied without doing the work. Do it now with your tools and end with finish_change, or call reply_to_customer if you need to ask the customer something.";
+
+/** Sent back when a model answer stopped at the output limit. */
+export const CUT_OFF =
+  "(From the platform, not the customer.) Your last answer was cut off because it was too long, so a file may not have been written. Write smaller files: one component or data file per write_file call, at most about 300 lines each. Continue where you stopped.";
+
+/**
+ * The messages of a turn without its unfinished tool calls: an answer cut
+ * off at the limit can end in a tool call that never ran, and the next call
+ * fails while one is unanswered.
+ */
+export function withoutUnansweredCalls(messages: readonly ModelMessage[]): ModelMessage[] {
+  const answered = new Set<string>();
+  for (const m of messages) {
+    if (m.role === "tool") {
+      for (const part of m.content) {
+        if (part.type === "tool-result") answered.add(part.toolCallId);
+      }
+    }
+  }
+  const out: ModelMessage[] = [];
+  for (const m of messages) {
+    if (m.role !== "assistant" || typeof m.content === "string") {
+      out.push(m);
+      continue;
+    }
+    const content = m.content.filter((p) => p.type !== "tool-call" || answered.has(p.toolCallId));
+    if (content.length > 0) out.push({ ...m, content });
+  }
+  return out;
+}
+
+/** The turn's messages, or none when the stream failed before they were known. */
+async function turnMessages(
+  result: { responseMessages: PromiseLike<ModelMessage[]> } | null,
+): Promise<ModelMessage[]> {
+  if (result === null) return [];
+  try {
+    return withoutUnansweredCalls(await result.responseMessages);
+  } catch {
+    return [];
+  }
+}
 
 /** A reply that asks the customer something ends with a question mark. */
 function isQuestion(text: string): boolean {
@@ -157,14 +201,47 @@ export async function handleRequest(o: RequestOptions): Promise<Outcome> {
     // balancer while the model writes (their idle limits are under a
     // minute; a long answer takes longer).
     let messages = history(o.chat);
+    // Whether a model answer stopped at the output limit (8,192 tokens at
+    // the proxy), in this turn (`now`) or earlier in the request (`ever`):
+    // a file it was writing is then cut off, and the SDK may fail on the
+    // half-written tool call in a later call (staging, 2026-12-27).
+    const step: { now: boolean; ever: boolean } = { now: false, ever: false };
     for (let nudges = 0; ; nudges++) {
-      const result = await agent.stream({ messages });
+      // Object.assign: the callback below changes it, which TypeScript's
+      // narrowing of a plain assignment would not see.
+      Object.assign(step, { now: false });
       let failure: { error: unknown } | null = null;
-      for await (const part of result.stream) {
-        if (part.type === "error") failure = { error: part.error };
+      let result: Awaited<ReturnType<typeof agent.stream>> | null = null;
+      try {
+        result = await agent.stream({
+          messages,
+          onStepEnd: (s) => {
+            if (s.finishReason === "length") {
+              step.now = true;
+              step.ever = true;
+            }
+          },
+        });
+        for await (const part of result.stream) {
+          if (part.type === "error") failure = { error: part.error };
+        }
+      } catch (e) {
+        failure = { error: e };
       }
       if (o.context.ended === true) return { kind: "ended" };
-      if (failure !== null) return await failed(failure.error);
+      const canRetry = nudges < MAX_NUDGES && o.budget.limit === null && o.guard.stopped === null;
+      if (failure !== null || result === null) {
+        if (step.ever && canRetry && !o.context.finished) {
+          log("agent cut off", { nudges: nudges + 1 });
+          messages = [
+            ...messages,
+            ...(await turnMessages(result)),
+            { role: "user" as const, content: CUT_OFF },
+          ];
+          continue;
+        }
+        return await failed(failure?.error);
+      }
       if (o.context.finished) return { kind: "finished" };
       const stopped = o.guard.stopped;
       if (stopped !== null) {
@@ -181,6 +258,16 @@ export async function handleRequest(o: RequestOptions): Promise<Outcome> {
       // try, is its reply. Otherwise it only announced the work ("let me
       // check the files first") and ended its turn: send it back to work.
       const text = (await result.text).trim();
+      if (step.now && canRetry) {
+        // A reply cut off at the limit is not a reply: ask for smaller parts.
+        log("agent cut off", { nudges: nudges + 1 });
+        messages = [
+          ...messages,
+          ...(await turnMessages(result)),
+          { role: "user" as const, content: CUT_OFF },
+        ];
+        continue;
+      }
       if (text.length === 0 || isQuestion(text) || nudges >= MAX_NUDGES) {
         await say(text.length > 0 ? text.slice(0, 4000) : message(o.language, "failed"));
         return { kind: "answered" };

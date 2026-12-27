@@ -38,3 +38,5 @@
 - **The model host is still guarded,** by the proxy and the remaining WAF rules. A request that the common rule set would have blocked reaches the proxy only with a valid session credential, and it costs at most what the session's budget allows.
 - **The Host header can't be used to get round the rule set.** The load balancer forwards to the model proxy only when `Host` is the model address (listener rule priority 5). So a request that claims the model host to skip the common rule set can only reach the model proxy, which demands a credential.
 - **Threat model:** TM-013 (flooding the API or web app) records the scope and the deploy check.
+
+*(Amended by [0050](0050-long-chat-messages.md): the 8 KB body rule also skips a builder session's chat messages.)*

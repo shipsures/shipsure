@@ -77,6 +77,9 @@ big="$(head -c 20000 /dev/zero | tr '\0' 'a')"
 check_status 401 "a large model call reaches the proxy (not the WAF)" -X POST -H 'content-type: application/json' --data "{\"messages\":[{\"role\":\"user\",\"content\":[{\"text\":\"${big}\"}]}]}" "${model_url}/v1/bedrock/model/agent/converse"
 # Every other host keeps the body rules: the same body is blocked there.
 check_status 403 "a large body to the main address is blocked by the WAF" -X POST -H 'content-type: application/json' --data "{\"messages\":[{\"role\":\"user\",\"content\":[{\"text\":\"${big}\"}]}]}" "${public_url}/v1/bedrock/model/agent/converse"
+# Except a builder session's chat (decision 0050): a long message there
+# reaches the API, which refuses it without a session.
+check_status 401 "a long chat message reaches the API (not the WAF)" -X POST -H 'content-type: application/json' --data "{\"content\":\"${big}\"}" "${public_url}/v1/workspaces/ws_00000000000000000000000000/sessions/ses_00000000000000000000000000/messages"
 check_status 401 "a forged credential is refused" -H "Authorization: Bearer v1.model.ses_00000000000000000000000000.ws_00000000000000000000000000.9999999999.AAAA" "${model_url}/v1/session/messages"
 # The main address never reaches the model proxy (the API answers instead).
 got="$(curl -s --max-time 20 -X POST -H 'content-type: application/json' --data '{}' "${public_url}/v1/bedrock/model/agent/converse" | head -c 300)"

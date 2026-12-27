@@ -24,8 +24,6 @@ processors:
     check_interval: 1s
     limit_mib: 48
     spike_limit_mib: 12
-  batch:
-    timeout: 5s
 
 exporters:
   otlp_http/traces:
@@ -33,11 +31,25 @@ exporters:
     auth:
       authenticator: sigv4auth/traces
     compression: gzip
+    # Batching in the exporter: the batch processor is deprecated and
+    # warned at every start (2026-12-27 log review).
+    sending_queue:
+      enabled: true
+      batch:
+        enabled: true
+        flush_timeout: 5s
   otlp_http/metrics:
     metrics_endpoint: https://monitoring.${env:AWS_REGION}.amazonaws.com/v1/metrics
     auth:
       authenticator: sigv4auth/metrics
     compression: gzip
+    # Batching in the exporter: the batch processor is deprecated and
+    # warned at every start (2026-12-27 log review).
+    sending_queue:
+      enabled: true
+      batch:
+        enabled: true
+        flush_timeout: 5s
 
 service:
   extensions: [health_check, sigv4auth/traces, sigv4auth/metrics]
@@ -49,9 +61,9 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter]
       exporters: [otlp_http/traces]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter]
       exporters: [otlp_http/metrics]

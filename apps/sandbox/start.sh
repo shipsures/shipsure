@@ -64,14 +64,23 @@ cd "$work/backend"
 # The JSON messages say which crates were compiled rather than taken from
 # the cache: the log line counts them and names the first few, so a cache
 # that stopped matching shows (it should be only `app`).
-cargo build --offline --message-format=json > "$HOME/build.json" 2> "$HOME/build.log" \
-  || cargo build --message-format=json > "$HOME/build.json" 2>> "$HOME/build.log" \
+cached="$(ls "$CARGO_TARGET_DIR/debug/deps" 2> /dev/null | grep -c '^libproc_macro2-.*\.rlib$' || true)"
+online=false
+cargo build --offline -v --message-format=json > "$HOME/build.json" 2> "$HOME/build.log" \
+  || { online=true; cargo build -v --message-format=json > "$HOME/build.json" 2>> "$HOME/build.log"; } \
   || { tail -n 40 "$HOME/build.log" >&2; fail "backend build failed"; }
 compiled="$(grep '"reason":"compiler-artifact"' "$HOME/build.json" | grep -c '"fresh":false' || true)"
 names="$(grep '"reason":"compiler-artifact"' "$HOME/build.json" | grep '"fresh":false' \
   | sed -n 's/.*"target":{[^}]*"name":"\([A-Za-z0-9_-]*\)".*/\1/p' | head -n 8 | tr '\n' ' ' | sed 's/ $//')"
-printf '{"level":"INFO","message":"backend built","session_id":"%s","seconds":%s,"compiled":%s,"compiled_crates":"%s"}\n' \
-  "$SESSION_ID" "$(( $(date +%s) - started ))" "${compiled:-0}" "$names"
+# Why: cargo prints a `Dirty` line when a cached crate changed; when its
+# hash changed (other settings or versions), it compiles a new copy without
+# one. `cache_hashes` is how many cached proc_macro2 builds the image holds
+# (1 expected), `online` whether the offline build failed, and `new_hash` the
+# hash of the proc_macro2 build cargo wanted, to compare with the image's.
+why="$(grep -m 2 -E '^ *Dirty ' "$HOME/build.log" | cut -c1-300 | tr -d '"\\' | tr '\n' ' ' || true)"
+new_hash="$(grep '"reason":"compiler-artifact"' "$HOME/build.json" | grep -o 'libproc_macro2-[0-9a-f]*\.rlib' | head -n 1 || true)"
+printf '{"level":"INFO","message":"backend built","session_id":"%s","seconds":%s,"compiled":%s,"compiled_crates":"%s","cache_miss":"%s","cache_hashes":%s,"online":%s,"new_hash":"%s"}\n' \
+  "$SESSION_ID" "$(( $(date +%s) - started ))" "${compiled:-0}" "$names" "$why" "${cached:-0}" "$online" "$new_hash"
 at="@"
 start_backend() {
   # The app's own processes never see the platform's credential.

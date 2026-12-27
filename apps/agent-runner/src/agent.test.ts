@@ -335,6 +335,100 @@ describe("a reply that only announces the work", () => {
   });
 });
 
+function cutOff(t: string) {
+  return {
+    stream: convertArrayToReadableStream([
+      { type: "stream-start" as const, warnings: [] },
+      { type: "text-start" as const, id: "t" },
+      { type: "text-delta" as const, id: "t", delta: t },
+      { type: "text-end" as const, id: "t" },
+      {
+        type: "finish" as const,
+        finishReason: { unified: "length" as const, raw: "max_tokens" },
+        usage,
+      },
+    ]),
+  };
+}
+
+describe("an answer cut off at the output limit", () => {
+  it("is sent back with a note to write smaller files", async () => {
+    const { proxy, guard, context } = setup();
+    const model = new MockLanguageModelV4({
+      doStream: [
+        cutOff("<html> a very long page that never ends"),
+        call("c1", "reply_to_customer", { message: "Built the first part." }),
+      ],
+    });
+    const logs: string[] = [];
+    expect(
+      await handleRequest({
+        model,
+        budget: { limit: null },
+        guard,
+        rules: "",
+        language: "en",
+        chat: chat("Build a whole webshop"),
+        context,
+        log: (m) => logs.push(m),
+      }),
+    ).toEqual({ kind: "finished" });
+    expect(logs).toContain("agent cut off");
+    expect(JSON.stringify(model.doStreamCalls[1]?.prompt)).toContain("Write smaller files");
+    expect(proxy.calls[0]?.body).toEqual({
+      content: "Built the first part.",
+      client_key: "msg_1-reply",
+    });
+  });
+
+  it("goes back to the model when the stream fails after a cut-off answer", async () => {
+    const { proxy, guard, context } = setup();
+    // A step that stops at the limit, then a failing call in the same turn.
+    const broken = {
+      stream: convertArrayToReadableStream([
+        { type: "stream-start" as const, warnings: [] },
+        {
+          type: "tool-call" as const,
+          toolCallId: "c0",
+          toolName: "read_file",
+          input: JSON.stringify({ path: "frontend/index.html" }),
+        },
+        {
+          type: "finish" as const,
+          finishReason: { unified: "length" as const, raw: "max_tokens" },
+          usage,
+        },
+      ]),
+    };
+    let calls = 0;
+    const logs: string[] = [];
+    const model = new MockLanguageModelV4({
+      doStream: () => {
+        calls++;
+        if (calls === 1) return Promise.resolve(broken);
+        if (calls === 2) return Promise.reject(new TypeError("cut-off tool call"));
+        return Promise.resolve(call("c1", "reply_to_customer", { message: "Done in parts." }));
+      },
+    });
+    const outcome = await handleRequest({
+      model,
+      budget: { limit: null },
+      guard,
+      rules: "",
+      language: "en",
+      chat: chat("Build a whole webshop"),
+      context,
+      log: (m, f) => logs.push(`${m} ${JSON.stringify(f)}`),
+    });
+    expect(logs[0]).toContain("agent cut off");
+    expect(outcome.kind).toBe("finished");
+    expect(proxy.calls.at(-1)?.body).toEqual({
+      content: "Done in parts.",
+      client_key: "msg_1-reply",
+    });
+  });
+});
+
 describe("the model through the model proxy (0044 §2, 0045)", () => {
   it("calls only the alias at the proxy, with the session's credential", async () => {
     const { proxy, guard, context } = setup();
@@ -436,6 +530,8 @@ describe("prompts", () => {
     expect(instructions("R", "en")).toContain("(English if unsure)");
     expect(instructions("R", "sv")).toContain("never retry a refused write");
     expect(instructions("R", "sv")).toContain("at most 60 tool steps per request");
+    expect(instructions("R", "sv")).toContain("Pictures cannot be downloaded");
+    expect(instructions("R", "sv")).toContain("at most about 300 lines");
     expect(
       history([
         { id: "1", author: "customer", content: "a", created_at: "" },

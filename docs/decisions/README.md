@@ -86,6 +86,7 @@ Each option and why it was not chosen.
 | [0047](0047-evaluation-suite.md) | The evaluation suite and spike S1: cases through the real builder on staging, results per run in S3, within the USD 5 cap | Proposed |
 | [0048](0048-agent-step-limit.md) | The agent's step limit: 60 tool steps per request (was 25 in 0044) | Accepted |
 | [0049](0049-config-records-lasting-resources.md) | AWS Config records only lasting and security-relevant resources (amends 0042) | Accepted |
+| [0050](0050-long-chat-messages.md) | Chat messages up to 16,000 characters, past the WAF's 8 KB body rule; drawn pictures for now | Accepted |
 
 ## Open owner decisions
 

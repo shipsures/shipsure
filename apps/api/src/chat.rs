@@ -39,7 +39,7 @@ use crate::{
 };
 
 /// Longest accepted message, in characters.
-pub const MAX_MESSAGE_CHARS: usize = 4000;
+pub const MAX_MESSAGE_CHARS: usize = 16_000;
 /// Longest accepted `Idempotency-Key` header.
 pub const MAX_IDEMPOTENCY_KEY: usize = 128;
 /// Most event streams one person may hold open on one API task.
@@ -175,7 +175,7 @@ pub struct CheckpointPage {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewMessage {
-    /// The text, 1 to 4000 characters.
+    /// The text, 1 to 16,000 characters.
     pub content: String,
 }
 
@@ -267,7 +267,7 @@ pub fn checked_message(content: &str) -> Result<&str, ApiError> {
     responses(
         (status = 201, description = "Stored", body = Message),
         (status = 200, description = "Replayed: stored earlier with the same key", body = Message),
-        (status = 400, description = "Empty or invalid text or key, or longer than 4000 characters (`urn:shipsure:problem:message-too-long`)", body = Problem, content_type = "application/problem+json"),
+        (status = 400, description = "Empty or invalid text or key, or longer than 16,000 characters (`urn:shipsure:problem:message-too-long`)", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "Not signed in", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Not an editor or owner of this workspace", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "No such session in this workspace", body = Problem, content_type = "application/problem+json"),

@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import { COMMAND_NAMES, type Runner, checkpointTests, execRunner, runCommand } from "./commands.js";
 import { type Git, changedPaths, commitAll, execGit, push, restore } from "./git.js";
+import { restoreSdkSource } from "./lockfile.js";
 import { LoopGuard, failureSignature } from "./loop.js";
 import { PathError, type Workspace } from "./paths.js";
 import { type SessionClient, SessionEnded } from "./proxy.js";
@@ -232,6 +233,7 @@ export function makeTools(ctx: ToolContext) {
       }),
       execute: (input) =>
         counted("finish_change", { summary: input.summary }, async () => {
+          await restoreSdkSource(git, ctx.workspace.root);
           const changed = await changedPaths(git, ctx.workspace.root);
           const forbidden = changed.filter((p) => ctx.workspace.isProtected(p));
           if (forbidden.length > 0) {
