@@ -21,6 +21,10 @@ pub const CHECKPOINT_RECORD_TOPIC: &str = "checkpoint.record";
 
 const ACTIVE: [&str; 2] = ["starting", "running"];
 
+/// What the agent may say it is doing (decision 0052); the table's check
+/// constraint holds the same list.
+pub const ACTIVITY_KINDS: [&str; 5] = ["thinking", "reading", "changing", "checking", "saving"];
+
 /// The session behind a model-proxy credential.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelSession {
@@ -240,6 +244,14 @@ pub async fn post_agent_message(
         return Ok(PostOutcome::NotActive);
     }
     let id: MessageId = new_id();
+    // The reply ends the request: the builder stops showing progress.
+    sqlx::query!(
+        "UPDATE builder_sessions SET activity = NULL, activity_at = NULL WHERE id = $1",
+        session.as_str()
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(DbError::Database)?;
     let created_at = sqlx::query_scalar!(
         r#"INSERT INTO messages (id, workspace_id, session_id, author, content, client_key)
            VALUES ($1, $2, $3, 'agent', $4, $5)
@@ -260,6 +272,33 @@ pub async fn post_agent_message(
         content: content.to_owned(),
         created_at,
     }))
+}
+
+/// Record what the agent is doing now in an active session. Returns
+/// `false` if the session does not exist or has ended; `kind` must be one
+/// of [`ACTIVITY_KINDS`].
+///
+/// # Errors
+/// [`DbError::Database`] if a statement fails.
+pub async fn report_activity(
+    pool: &sqlx::PgPool,
+    workspace: &WorkspaceId,
+    session: &BuilderSessionId,
+    kind: &str,
+) -> Result<bool, DbError> {
+    let mut tx = begin(pool, &worker_scope(workspace)).await?;
+    let updated = sqlx::query_scalar!(
+        "UPDATE builder_sessions SET activity = $2, activity_at = now()
+         WHERE id = $1 AND state IN ('starting', 'running')
+         RETURNING id",
+        session.as_str(),
+        kind
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(DbError::Database)?;
+    tx.commit().await.map_err(DbError::Database)?;
+    Ok(updated.is_some())
 }
 
 /// A pushed commit the runner reports.

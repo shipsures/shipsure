@@ -80,6 +80,7 @@ All routes need the session credential as a bearer token. Bodies are at most 1 M
 | `POST /v1/session/messages` | The agent's reply. Key-like text is removed before it is stored (§5), not refused: a refusal would leave the customer without an answer |
 | `POST /v1/session/checkpoints` | A pushed commit with its two summaries. The worker checks that the commit is the branch head before recording it |
 | `POST /v1/session/git-token` | See §3 |
+| `POST /v1/session/activity` | *(Added by [0052](0052-builder-shows-agent-activity.md).)* What the agent is doing now, one of five fixed kinds |
 
 ### 5. Redaction (TM-006)
 

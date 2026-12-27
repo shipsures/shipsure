@@ -7,8 +7,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, useTransition } from "react";
 
-import { button } from "../../action-form";
 import { previewLink, previewState, startPreview, stopPreview } from "../../actions";
+import { primary, secondary } from "../../ui";
 
 export type PreviewText = Record<
   | "previewStart"
@@ -119,44 +119,54 @@ export function ProjectPreview({
             ? text.previewFailed
             : null;
 
+  const dot =
+    state === "running"
+      ? "bg-success"
+      : state === "starting"
+        ? "bg-signal animate-signal"
+        : state === "failed"
+          ? "bg-danger"
+          : "bg-line";
+
   return (
-    <div className="flex flex-col gap-2" aria-label={`${text.previewStart}: ${name}`} role="group">
+    <div
+      className="flex flex-col gap-2.5"
+      aria-label={`${text.previewStart}: ${name}`}
+      role="group"
+    >
       <div className="flex flex-wrap gap-2">
         {!active && (
-          <button type="button" className={button} onClick={begin} disabled={pending}>
+          <button type="button" className={secondary} onClick={begin} disabled={pending}>
             {text.previewStart}
           </button>
         )}
         {active && session && (
-          <Link
-            href={`/workspaces/${workspace}/sessions/${session}`}
-            className={`${button} no-underline`}
-          >
+          <Link href={`/workspaces/${workspace}/sessions/${session}`} className={primary}>
             {text.builderOpen}
           </Link>
         )}
         {state === "running" && (
-          <button type="button" className={button} onClick={open} disabled={pending}>
+          <button type="button" className={secondary} onClick={open} disabled={pending}>
             {text.previewOpen}
           </button>
         )}
         {active && (
-          <button
-            type="button"
-            className="rounded border border-neutral-800 px-4 py-2 focus-visible:outline-2 focus-visible:outline-offset-2"
-            onClick={stop}
-            disabled={pending}
-          >
+          <button type="button" className={secondary} onClick={stop} disabled={pending}>
             {text.previewStop}
           </button>
         )}
       </div>
-      <p role="status" aria-live="polite" className="text-sm">
-        {status}
-        {active && <span className="block text-neutral-600">{text.previewIdle}</span>}
+      <p role="status" aria-live="polite" className="flex items-start gap-2 text-sm text-ink">
+        {status && (
+          <span aria-hidden="true" className={`mt-1.5 size-2 shrink-0 rounded-full ${dot}`} />
+        )}
+        <span>
+          {status}
+          {active && <span className="block text-slate">{text.previewIdle}</span>}
+        </span>
       </p>
       {message && (
-        <p role="alert" className="text-sm text-red-800">
+        <p role="alert" className="rounded-lg bg-danger-tint px-3 py-2 text-sm text-danger">
           {message}
         </p>
       )}

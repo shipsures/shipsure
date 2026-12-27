@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { handleRequest } from "./agent.js";
 import { execRunner } from "./commands.js";
 import { LoopGuard } from "./loop.js";
+import { ActivityReporter, type ActivityKind } from "./proxy.js";
 import { Workspace, protectedPatterns } from "./paths.js";
 import { BRANCH, TEMPLATE_PROTECTED, fakeProxy, repo } from "./test/fixtures.js";
 import { MAX_READ_BYTES, MAX_WRITE_BYTES } from "./tools.js";
@@ -196,5 +197,46 @@ describe("the real command runner", () => {
       process.env,
     );
     expect(shell.output).toBe("$(echo injected)\n");
+  });
+});
+
+describe("activity", () => {
+  it("tells the builder what each tool is doing", async () => {
+    const r = repo();
+    const proxy = fakeProxy();
+    const guard = new LoopGuard();
+    const sent: ActivityKind[] = [];
+    const activity = new ActivityReporter((kind) => {
+      sent.push(kind);
+      return Promise.resolve();
+    });
+    const model = new MockLanguageModelV4({
+      doStream: [
+        call("a", "list_files", {}),
+        call("b", "read_file", { path: "frontend/index.html" }),
+        call("c", "write_file", { path: "frontend/index.html", content: "<title>Ny</title>\n" }),
+        call("end", "reply_to_customer", { message: "ok" }),
+      ],
+    });
+    await handleRequest({
+      model,
+      budget: { limit: null },
+      guard,
+      rules: "",
+      language: "sv",
+      chat: [{ id: "msg_1", author: "customer", content: "x", created_at: "" }],
+      context: {
+        workspace: new Workspace(r.root, protectedPatterns(TEMPLATE_PROTECTED, "static")),
+        session: proxy.client,
+        branch: BRANCH,
+        env: {},
+        guard,
+        request: "msg_1",
+        finished: false,
+        activity,
+      },
+    });
+    await activity.flushed();
+    expect(sent).toEqual(["reading", "changing"]);
   });
 });

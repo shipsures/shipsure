@@ -262,6 +262,7 @@ async fn every_route_needs_an_active_sessions_credential_on_the_right_host() {
         "/v1/bedrock/model/agent/converse-stream",
         "/v1/session/messages",
         "/v1/session/checkpoints",
+        "/v1/session/activity",
         "/v1/session/git-token",
     ];
     for route in routes {
@@ -306,6 +307,20 @@ async fn every_route_needs_an_active_sessions_credential_on_the_right_host() {
     )
     .await;
     assert_eq!(res.status(), 200);
+    // The activity takes only a fixed kind (decision 0052).
+    for (body, status) in [
+        (json!({"kind": "reading"}), 204),
+        (json!({"kind": "dancing"}), 400),
+        (json!({"kind": "<script>"}), 400),
+        (json!({}), 400),
+    ] {
+        let res = test::call_service(
+            &app,
+            post("/v1/session/activity", Some(&good), &body).to_request(),
+        )
+        .await;
+        assert_eq!(res.status(), status, "{body}");
+    }
     // ...and not a moment after it stopped, although the credential has
     // not expired.
     builder::end_session(&app_pool, &ws, &ses, "stopped", "idle")

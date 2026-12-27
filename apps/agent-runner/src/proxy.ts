@@ -24,6 +24,47 @@ export interface GitToken {
 
 export type Fetch = typeof fetch;
 
+/** What the agent is doing, as the builder shows it (decision 0052). */
+export const ACTIVITY_KINDS = ["thinking", "reading", "changing", "checking", "saving"] as const;
+export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
+
+/** Repeat an unchanged activity at most this often (it shows the agent is
+ * still alive). */
+export const ACTIVITY_REPEAT_MS = 20_000;
+
+/**
+ * Sends activity in order without ever holding up or failing the agent:
+ * a lost update only makes the builder's progress line less precise.
+ */
+export class ActivityReporter {
+  readonly #send: (kind: ActivityKind) => Promise<void>;
+  readonly #now: () => number;
+  #last: { kind: ActivityKind; at: number } | null = null;
+  #chain: Promise<void> = Promise.resolve();
+
+  constructor(send: (kind: ActivityKind) => Promise<void>, now: () => number = Date.now) {
+    this.#send = send;
+    this.#now = now;
+  }
+
+  report(kind: ActivityKind): void {
+    const at = this.#now();
+    if (this.#last?.kind === kind && at - this.#last.at < ACTIVITY_REPEAT_MS) return;
+    this.#last = { kind, at };
+    this.#chain = this.#chain.then(() => this.#send(kind)).catch(() => undefined);
+  }
+
+  /** A new request starts from nothing. */
+  reset(): void {
+    this.#last = null;
+  }
+
+  /** Wait for the updates already sent (tests). */
+  async flushed(): Promise<void> {
+    await this.#chain;
+  }
+}
+
 export class SessionClient {
   readonly #base: string;
   readonly #credential: string;
@@ -87,6 +128,11 @@ export class SessionClient {
       summary,
       technical_summary: technicalSummary,
     });
+  }
+
+  /** Tell the builder what the agent is doing now (decision 0052). */
+  async activity(kind: ActivityKind): Promise<void> {
+    await this.#call("POST", "/v1/session/activity", { kind });
   }
 
   /** A GitHub token for this session's repository, reused until the

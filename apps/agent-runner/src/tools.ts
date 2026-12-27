@@ -13,7 +13,12 @@ import { type Git, changedPaths, commitAll, execGit, push, restore } from "./git
 import { restoreSdkSource } from "./lockfile.js";
 import { LoopGuard, failureSignature } from "./loop.js";
 import { PathError, type Workspace } from "./paths.js";
-import { type SessionClient, SessionEnded } from "./proxy.js";
+import {
+  type ActivityKind,
+  type ActivityReporter,
+  type SessionClient,
+  SessionEnded,
+} from "./proxy.js";
 
 /** Largest file read whole. */
 export const MAX_READ_BYTES = 100_000;
@@ -43,7 +48,20 @@ export interface ToolContext {
   protectedRefused?: boolean;
   /** Set when the proxy said the session has ended. */
   ended?: boolean;
+  /** Where the builder's progress line is sent (decision 0052). */
+  readonly activity?: ActivityReporter;
 }
+
+/** The activity the builder shows while a tool runs. */
+const TOOL_ACTIVITY: Record<string, ActivityKind | undefined> = {
+  list_files: "reading",
+  read_file: "reading",
+  search_files: "reading",
+  write_file: "changing",
+  delete_file: "changing",
+  run_command: "checking",
+  finish_change: "checking",
+};
 
 function refusal(e: unknown, ctx?: ToolContext): { error: string } {
   if (e instanceof PathError) {
@@ -78,6 +96,8 @@ export function makeTools(ctx: ToolContext) {
   const runner = ctx.runner ?? execRunner;
   const counted = async <T>(name: string, input: unknown, run: () => Promise<T>): Promise<T> => {
     ctx.guard.call(name, input);
+    const kind = TOOL_ACTIVITY[name];
+    if (kind !== undefined) ctx.activity?.report(kind);
     try {
       return await run();
     } catch (e) {
@@ -258,6 +278,7 @@ export function makeTools(ctx: ToolContext) {
             }
           }
           ctx.guard.passed();
+          ctx.activity?.report("saving");
           const commit = await commitAll(
             git,
             ctx.workspace.root,

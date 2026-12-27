@@ -5,6 +5,7 @@
 import { type ReactNode, useActionState } from "react";
 
 import type { FormState } from "./actions";
+import { field, label, primary } from "./ui";
 
 type Props = {
   action: (state: FormState, form: FormData) => Promise<FormState>;
@@ -14,31 +15,29 @@ type Props = {
   className?: string;
 };
 
-export const button =
-  "rounded bg-neutral-900 px-4 py-2 text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60";
-export const input =
-  "rounded border border-neutral-400 px-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-2";
-
 export function ActionForm({ action, submitLabel, linkLabel, children, className }: Props) {
   const [state, formAction, pending] = useActionState(action, null);
   return (
     <form action={formAction} className={className ?? "flex flex-col gap-3"}>
       {children}
-      <button type="submit" className={`w-fit ${button}`} disabled={pending}>
+      <button type="submit" className={`w-fit ${primary}`} disabled={pending}>
         {submitLabel}
       </button>
       {state && (
-        <p role={state.ok ? "status" : "alert"} className={state.ok ? "" : "text-red-800"}>
+        <p
+          role={state.ok ? "status" : "alert"}
+          className={`rounded-lg px-3 py-2 text-sm ${state.ok ? "bg-harbour-tint text-harbour-deep" : "bg-danger-tint text-danger"}`}
+        >
           {state.message}
         </p>
       )}
       {state?.link && (
-        <label className="flex flex-col gap-1">
-          <span>{linkLabel}</span>
+        <label className="flex flex-col gap-1.5">
+          <span className={label}>{linkLabel}</span>
           <input
             readOnly
             value={state.link}
-            className={`${input} font-mono text-sm`}
+            className={`${field} text-sm`}
             onFocus={(e) => e.currentTarget.select()}
           />
         </label>

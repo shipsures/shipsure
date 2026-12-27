@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, useTransition } from "react";
 
 import { acceptInvitation } from "../actions";
+import { primary } from "../ui";
 
 const KEY = "shipsure.invitation";
 
@@ -40,7 +41,12 @@ export function AcceptInvitation({ text }: { text: Text }) {
   const [joining, setJoining] = useState(false);
 
   if (token === undefined) return null;
-  if (message) return <p role="alert">{message}</p>;
+  if (message)
+    return (
+      <p role="alert" className="rounded-lg bg-danger-tint px-3 py-2 text-danger">
+        {message}
+      </p>
+    );
   if (joining) return <p role="status">{text.accepting}</p>;
   if (!token) return <p role="alert">{text.missing}</p>;
 
@@ -64,20 +70,12 @@ export function AcceptInvitation({ text }: { text: Text }) {
       {signedOut ? (
         <>
           <p>{text.signInToAccept}</p>
-          <a
-            href="/v1/auth/login?return_to=%2Finvite"
-            className="w-fit rounded bg-neutral-900 px-4 py-2 text-white focus-visible:outline-2 focus-visible:outline-offset-2"
-          >
+          <a href="/v1/auth/login?return_to=%2Finvite" className={`w-fit ${primary}`}>
             {text.signIn}
           </a>
         </>
       ) : (
-        <button
-          type="button"
-          onClick={accept}
-          disabled={pending}
-          className="w-fit rounded bg-neutral-900 px-4 py-2 text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60"
-        >
+        <button type="button" onClick={accept} disabled={pending} className={`w-fit ${primary}`}>
           {pending ? text.accepting : text.accept}
         </button>
       )}

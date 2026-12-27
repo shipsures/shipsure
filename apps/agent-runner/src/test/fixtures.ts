@@ -108,6 +108,8 @@ export function fakeProxy(answers: Partial<Record<string, () => Response>> = {})
     if (key === "POST /v1/session/checkpoints")
       return Promise.resolve(new Response(null, { status: 202 }));
     if (key === "GET /v1/session/messages") return Promise.resolve(Response.json([]));
+    if (key === "POST /v1/session/activity")
+      return Promise.resolve(new Response(null, { status: 204 }));
     return Promise.resolve(new Response("not found", { status: 404 }));
   };
   return {

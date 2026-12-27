@@ -11,7 +11,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const locale = pickLocale((await headers()).get("accept-language"));
   return (
     <html lang={locale}>
-      <body className="min-h-screen bg-white text-neutral-900 antialiased">{children}</body>
+      <body className="min-h-screen bg-fjord font-sans text-ink antialiased">{children}</body>
     </html>
   );
 }
