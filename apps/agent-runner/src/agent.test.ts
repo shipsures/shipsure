@@ -381,7 +381,9 @@ describe("an answer cut off at the output limit", () => {
       }),
     ).toEqual({ kind: "finished" });
     expect(logs).toContain("agent cut off");
-    expect(JSON.stringify(model.doStreamCalls[1]?.prompt)).toContain("Write smaller files");
+    expect(JSON.stringify(model.doStreamCalls[1]?.prompt)).toContain(
+      "Change an existing file with edit_file",
+    );
     expect(proxy.calls[0]?.body).toEqual({
       content: "Built the first part.",
       client_key: "msg_1-reply",
@@ -461,7 +463,9 @@ describe("a connection dropped while the model writes", () => {
     });
     expect(outcome.kind).toBe("finished");
     expect(logs).toContain("agent answer dropped");
-    expect(JSON.stringify(model.doStreamCalls.at(-1)?.prompt)).toContain("Write smaller files");
+    expect(JSON.stringify(model.doStreamCalls.at(-1)?.prompt)).toContain(
+      "Change an existing file with edit_file",
+    );
     expect(proxy.calls.at(-1)?.body).toEqual({
       content: "Done in parts.",
       client_key: "msg_1-reply",
@@ -577,6 +581,8 @@ describe("prompts", () => {
     expect(instructions("R", "sv")).toContain("Pictures cannot be downloaded");
     expect(instructions("R", "sv")).toContain("at most about 250 lines");
     expect(instructions("R", "sv")).toContain("about 4,000 tokens");
+    expect(instructions("R", "sv")).toContain("use edit_file");
+    expect(instructions("R", "sv")).toContain("append_to_file");
     expect(
       history([
         { id: "1", author: "customer", content: "a", created_at: "" },

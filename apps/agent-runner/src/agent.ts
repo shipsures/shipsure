@@ -56,8 +56,8 @@ export function instructions(templateRules: string, language: Language): string 
     "",
     "How to work:",
     "- Read the relevant files before changing them. Keep changes small and focused on the request.",
-    "- Write the full new content of a file with write_file. Add or update tests for what you change.",
-    "- Keep each file small, at most about 250 lines: split a large page into components and data files, and write them one per write_file call. An answer longer than about 4,000 tokens is cut off.",
+    "- To change an existing file, use edit_file: replace only the lines that change. Use write_file for a new or short file. Add or update tests for what you change.",
+    "- An answer longer than about 4,000 tokens is cut off, and a cut-off tool call does nothing. Keep each tool call small: split a large page into components and data files of at most about 250 lines, and write a long new file in parts with write_file and then append_to_file.",
     "- Use run_command to build and test. When the change is ready, call finish_change with a plain-language summary for the customer, a technical summary for a reviewer, and your reply.",
     "- If the request is unclear, or needs a protected file changed, call reply_to_customer with a short question or explanation instead.",
     "- End every request with a tool: finish_change when you changed something, reply_to_customer otherwise. Never only say what you are about to do: call the tools in the same response.",
@@ -117,7 +117,7 @@ export function isDropped(e: unknown): boolean {
 }
 
 export const CUT_OFF =
-  "(From the platform, not the customer.) Your last answer was cut off because it was too long, so a file may not have been written. Write smaller files: one component or data file per write_file call, at most about 250 lines each. Continue where you stopped.";
+  "(From the platform, not the customer.) Your last answer was cut off because it was too long, so its tool call did nothing. Do not read the same file again and do not retry the same large write. Change an existing file with edit_file, a few lines at a time; write a new file in parts with write_file and then append_to_file, at most about 250 lines per call. Continue where you stopped.";
 
 /**
  * The messages of a turn without its unfinished tool calls: an answer cut

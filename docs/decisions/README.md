@@ -89,6 +89,7 @@ Each option and why it was not chosen.
 | [0050](0050-long-chat-messages.md) | Chat messages up to 16,000 characters, past the WAF's 8 KB body rule; drawn pictures for now | Accepted |
 | [0051](0051-agent-answers-under-the-idle-limit.md) | Agent answers of at most 4,096 tokens, under the 60-second idle limit; a dropped answer continues in parts | Accepted |
 | [0052](0052-builder-shows-agent-activity.md) | The builder shows what the agent is doing: five fixed kinds through the model proxy and the event stream | Accepted |
+| [0053](0053-agent-edits-files-in-parts.md) | The agent changes files in parts (`edit_file`, `append_to_file`), so no tool call has to exceed the 4,096-token answer cap | Accepted |
 
 ## Open owner decisions
 
