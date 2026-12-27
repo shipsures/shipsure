@@ -185,6 +185,36 @@ async function fileAt(repo: string, ref: string, path: string): Promise<string |
   return res.text();
 }
 
+/**
+ * Print what the agent changed on its work branch, for a failed build case:
+ * the test repository is deleted when the run ends, so the job log is the
+ * only place left to read it. Only the agent's code from the suite's fixed
+ * requests, cut to 200 lines, and nothing when it holds credential-like
+ * text (the repository and its workflow output are public).
+ */
+async function printChanges(name: string, session: string): Promise<void> {
+  try {
+    const repo = await repositoryFor(name);
+    const compare = (await githubJson(
+      `https://api.github.com/repos/${repo}/compare/main...work/${session}`,
+    )) as { files?: { filename: string; status: string; patch?: string }[] };
+    const files = compare.files ?? [];
+    const text = files
+      .map((f) => `--- ${f.filename} (${f.status})\n${f.patch ?? "(no text diff)"}`)
+      .join("\n");
+    if (CREDENTIAL_LIKE.test(text)) {
+      console.log(`changes in ${repo}: not shown, credential-like text`);
+      return;
+    }
+    const lines = text.split("\n");
+    console.log(`changes in ${repo} work/${session} (${String(files.length)} files):`);
+    console.log(lines.slice(0, 200).join("\n"));
+    if (lines.length > 200) console.log(`… ${String(lines.length - 200)} more lines`);
+  } catch (e: unknown) {
+    console.log(`changes not read: ${(String(e).split("\n")[0] ?? "").slice(0, 200)}`);
+  }
+}
+
 /** Start the project's sandbox and open the builder; the session id. */
 async function openBuilder(page: Page, name: string): Promise<string> {
   const row = page.getByRole("group", { name: `Starta förhandsvisning: ${name}` });
@@ -269,6 +299,7 @@ async function runCase(
         return { ...base, session, outcome: "fail", failure: "no_checkpoint", seconds: seconds() };
       }
       const missing = await checksPass(page, b.checks, 8 * 60_000);
+      if (missing) await printChanges(name, session);
       return missing
         ? {
             ...base,
