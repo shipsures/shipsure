@@ -266,7 +266,7 @@ export function Builder({
               id="chat-message"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              maxLength={4000}
+              maxLength={16000}
               rows={3}
               disabled={!active}
               className="rounded border border-neutral-800 p-2"

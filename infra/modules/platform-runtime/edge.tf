@@ -173,7 +173,18 @@ resource "aws_wafv2_web_acl" "this" {
           # SQL patterns). Model calls are large and full of code, so it
           # skips the model proxy's host; that host is guarded by the
           # proxy itself: a session credential before the body is read, a
-          # 400 KB text limit, key redaction (decision 0046).
+          # 400 KB text limit, key redaction (decision 0046). Its 8 KB body
+          # rule only counts here: rule body-size-limit below blocks the
+          # same bodies, except a builder session's chat (decision 0050).
+          dynamic "rule_action_override" {
+            for_each = rule.key == "AWSManagedRulesCommonRuleSet" ? [1] : []
+            content {
+              name = "SizeRestrictions_BODY"
+              action_to_use {
+                count {}
+              }
+            }
+          }
           dynamic "scope_down_statement" {
             for_each = rule.key == "AWSManagedRulesCommonRuleSet" ? [1] : []
             content {
@@ -203,6 +214,98 @@ resource "aws_wafv2_web_acl" "this" {
         metric_name                = "${local.prefix}-${rule.key}"
         sampled_requests_enabled   = true
       }
+    }
+  }
+
+  # The common rule set's 8 KB body limit, except where a long body is
+  # expected (decision 0050): the model proxy's host (0046), and a builder
+  # session's page and chat messages, where a customer's request can be up
+  # to 16,000 characters. Those are still limited by the web app and the
+  # API (64 KB), and every other rule still inspects their first 8 KB.
+  rule {
+    name     = "body-size-limit"
+    priority = 35
+
+    action {
+      block {}
+    }
+
+    statement {
+      and_statement {
+        statement {
+          size_constraint_statement {
+            comparison_operator = "GT"
+            size                = 8192
+            field_to_match {
+              body {
+                oversize_handling = "MATCH"
+              }
+            }
+            text_transformation {
+              priority = 0
+              type     = "NONE"
+            }
+          }
+        }
+        statement {
+          not_statement {
+            statement {
+              byte_match_statement {
+                search_string         = aws_cloudfront_distribution.model.domain_name
+                positional_constraint = "EXACTLY"
+                field_to_match {
+                  single_header {
+                    name = "host"
+                  }
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "LOWERCASE"
+                }
+              }
+            }
+          }
+        }
+        statement {
+          not_statement {
+            statement {
+              and_statement {
+                statement {
+                  byte_match_statement {
+                    search_string         = "POST"
+                    positional_constraint = "EXACTLY"
+                    field_to_match {
+                      method {}
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
+                }
+                statement {
+                  regex_match_statement {
+                    regex_string = "^(/v1)?/workspaces/ws_[0-9a-z]{26}/sessions/ses_[0-9a-z]{26}(/messages)?$"
+                    field_to_match {
+                      uri_path {}
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${local.prefix}-body-size-limit"
+      sampled_requests_enabled   = true
     }
   }
 
