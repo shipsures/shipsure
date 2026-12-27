@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE builder_sessions SET activity = NULL, activity_at = NULL WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "38e7a937954f8897ab2eabb30804bf8b163544a839ad0615bd7b8dded45be400"
+}

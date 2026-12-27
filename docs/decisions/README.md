@@ -87,6 +87,8 @@ Each option and why it was not chosen.
 | [0048](0048-agent-step-limit.md) | The agent's step limit: 60 tool steps per request (was 25 in 0044) | Accepted |
 | [0049](0049-config-records-lasting-resources.md) | AWS Config records only lasting and security-relevant resources (amends 0042) | Accepted |
 | [0050](0050-long-chat-messages.md) | Chat messages up to 16,000 characters, past the WAF's 8 KB body rule; drawn pictures for now | Accepted |
+| [0051](0051-agent-answers-under-the-idle-limit.md) | Agent answers of at most 4,096 tokens, under the 60-second idle limit; a dropped answer continues in parts | Accepted |
+| [0052](0052-builder-shows-agent-activity.md) | The builder shows what the agent is doing: five fixed kinds through the model proxy and the event stream | Accepted |
 
 ## Open owner decisions
 

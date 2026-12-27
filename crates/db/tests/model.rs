@@ -2,7 +2,8 @@
 //! against real PostgreSQL as the application role: a session is found only
 //! in its own workspace; spend sums per session, per workspace and across
 //! the platform; usage is append-only; the runner's messages and checkpoint
-//! reports reach only active sessions.
+//! reports reach only active sessions; so does the agent's activity, which
+//! its reply clears (decision 0052).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::time::Duration;
@@ -10,11 +11,11 @@ use std::time::Duration;
 use shipsure_db::{
     Connect, PgPool, PoolConfig,
     builder::{self, StartOutcome},
-    chat::PostOutcome,
+    chat::{self, PostOutcome},
     lazy_pool, migrate,
     model::{self, ModelUsage, ReportedCheckpoint},
     set_app_role_password,
-    tenancy::{self, NewProject},
+    tenancy::{self, NewProject, Scope},
     testing::TestDatabase,
 };
 use shipsure_domain::ids::{BuilderSessionId, ProjectId, UserId, WorkspaceId};
@@ -223,6 +224,62 @@ async fn the_runner_reads_and_writes_only_active_sessions() {
     );
     assert!(
         !model::report_checkpoint(&app, &wa, &sa, report)
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn activity_reaches_only_its_own_active_session_and_the_reply_clears_it() {
+    let db = TestDatabase::start().expect("database");
+    let app = app_pool(&db).await;
+    let (alice, wa, pa) = tenant(&app, "alice", true).await;
+    let (_bob, wb, _pb) = tenant(&app, "bob", true).await;
+    let sa = session(&app, &alice, &wa, &pa).await;
+    let scope = Scope::member(&alice, &wa);
+    let activity = || async {
+        chat::snapshot(&app, &scope, &sa, None, None, false)
+            .await
+            .unwrap()
+            .expect("session")
+            .activity
+    };
+    assert_eq!(activity().await, None);
+
+    assert!(
+        model::report_activity(&app, &wa, &sa, "reading")
+            .await
+            .unwrap()
+    );
+    let now = activity().await.expect("an activity");
+    assert_eq!(now.kind, "reading");
+    assert!(now.since.ends_with('Z'));
+    // Another workspace cannot set it, and an unknown kind is refused by
+    // the table.
+    assert!(
+        !model::report_activity(&app, &wb, &sa, "saving")
+            .await
+            .unwrap()
+    );
+    assert!(
+        model::report_activity(&app, &wa, &sa, "dancing")
+            .await
+            .is_err()
+    );
+    assert_eq!(activity().await.map(|a| a.kind).as_deref(), Some("reading"));
+
+    model::post_agent_message(&app, &wa, &sa, "Klart!", "k1")
+        .await
+        .unwrap();
+    assert_eq!(activity().await, None);
+
+    assert!(
+        builder::end_session(&app, &wa, &sa, "stopped", "test")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !model::report_activity(&app, &wa, &sa, "thinking")
             .await
             .unwrap()
     );

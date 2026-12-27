@@ -426,6 +426,29 @@ struct SessionEvent {
     stop_reason: Option<String>,
 }
 
+/// What the agent is doing now (decision 0052); `kind` is `null` when it
+/// is not working on a request.
+#[derive(Debug, Serialize, PartialEq, Eq, Clone)]
+struct ActivityEvent {
+    kind: Option<String>,
+    since: Option<String>,
+}
+
+impl From<Option<chat::Activity>> for ActivityEvent {
+    fn from(a: Option<chat::Activity>) -> Self {
+        match a {
+            Some(a) => Self {
+                kind: Some(a.kind),
+                since: Some(a.since),
+            },
+            None => Self {
+                kind: None,
+                since: None,
+            },
+        }
+    }
+}
+
 /// One server-sent event.
 fn event(name: &str, data: &impl Serialize) -> String {
     let json = serde_json::to_string(data).unwrap_or_else(|_| "null".to_owned());
@@ -439,6 +462,7 @@ struct Stream {
     last_message: Option<MessageId>,
     last_checkpoint: Option<CheckpointId>,
     last_session: Option<SessionEvent>,
+    last_activity: Option<ActivityEvent>,
     started: Instant,
     last_sent: Instant,
     last_touch: Instant,
@@ -488,6 +512,11 @@ impl Stream {
                 out.push_str(&event("session", &now));
                 self.last_session = Some(now.clone());
             }
+            let activity = ActivityEvent::from(snap.activity);
+            if self.last_activity.as_ref() != Some(&activity) {
+                out.push_str(&event("activity", &activity));
+                self.last_activity = Some(activity);
+            }
             for m in snap.messages {
                 self.last_message = Some(m.id.clone());
                 out.push_str(&event("message", &Message::from(m)));
@@ -515,7 +544,8 @@ impl Stream {
 }
 
 /// Live updates for the builder (editors and owners), as server-sent
-/// events: `session` (state and stop reason), `message` and `checkpoint`.
+/// events: `session` (state and stop reason), `activity` (what the agent
+/// is doing now, decision 0052), `message` and `checkpoint`.
 /// The first events repeat the current state; a reconnecting browser drops
 /// what it already has by id. An open stream keeps the sandbox from the
 /// idle stop.
@@ -555,6 +585,7 @@ pub async fn events(
         last_message: None,
         last_checkpoint: None,
         last_session: None,
+        last_activity: None,
         started: now,
         last_sent: now,
         last_touch: now.checked_sub(TOUCH).unwrap_or(now),
@@ -625,6 +656,22 @@ mod tests {
         assert_eq!(
             e,
             "event: session\ndata: {\"state\":\"running\",\"stop_reason\":null}\n\n"
+        );
+        let idle = event("activity", &ActivityEvent::from(None));
+        assert_eq!(
+            idle,
+            "event: activity\ndata: {\"kind\":null,\"since\":null}\n\n"
+        );
+        let busy = event(
+            "activity",
+            &ActivityEvent::from(Some(chat::Activity {
+                kind: "reading".to_owned(),
+                since: "2026-12-27T18:00:00Z".to_owned(),
+            })),
+        );
+        assert_eq!(
+            busy,
+            "event: activity\ndata: {\"kind\":\"reading\",\"since\":\"2026-12-27T18:00:00Z\"}\n\n"
         );
     }
 }

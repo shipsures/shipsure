@@ -5,7 +5,14 @@ import { join } from "node:path";
 import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
 import { describe, expect, it } from "vitest";
 
-import { type BudgetState, handleRequest, history, instructions, proxyModel } from "./agent.js";
+import {
+  type BudgetState,
+  MAX_OUTPUT_TOKENS,
+  handleRequest,
+  history,
+  instructions,
+  proxyModel,
+} from "./agent.js";
 import type { Runner } from "./commands.js";
 import { LoopGuard } from "./loop.js";
 import { MESSAGES } from "./messages.js";
@@ -429,6 +436,43 @@ describe("an answer cut off at the output limit", () => {
   });
 });
 
+describe("a connection dropped while the model writes", () => {
+  it("goes on in smaller parts instead of failing", async () => {
+    const { proxy, guard, context } = setup();
+    let calls = 0;
+    const logs: string[] = [];
+    const model = new MockLanguageModelV4({
+      doStream: () => {
+        calls++;
+        // undici's error when the load balancer closes the stream.
+        if (calls === 1) return Promise.reject(new TypeError("terminated"));
+        return Promise.resolve(call("c1", "reply_to_customer", { message: "Done in parts." }));
+      },
+    });
+    const outcome = await handleRequest({
+      model,
+      budget: { limit: null },
+      guard,
+      rules: "",
+      language: "en",
+      chat: chat("Build every page of the shop"),
+      context,
+      log: (m) => logs.push(m),
+    });
+    expect(outcome.kind).toBe("finished");
+    expect(logs).toContain("agent answer dropped");
+    expect(JSON.stringify(model.doStreamCalls.at(-1)?.prompt)).toContain("Write smaller files");
+    expect(proxy.calls.at(-1)?.body).toEqual({
+      content: "Done in parts.",
+      client_key: "msg_1-reply",
+    });
+  });
+
+  it("caps every answer well under the 60-second idle limit", () => {
+    expect(MAX_OUTPUT_TOKENS).toBeLessThanOrEqual(4096);
+  });
+});
+
 describe("the model through the model proxy (0044 §2, 0045)", () => {
   it("calls only the alias at the proxy, with the session's credential", async () => {
     const { proxy, guard, context } = setup();
@@ -531,7 +575,8 @@ describe("prompts", () => {
     expect(instructions("R", "sv")).toContain("never retry a refused write");
     expect(instructions("R", "sv")).toContain("at most 60 tool steps per request");
     expect(instructions("R", "sv")).toContain("Pictures cannot be downloaded");
-    expect(instructions("R", "sv")).toContain("at most about 300 lines");
+    expect(instructions("R", "sv")).toContain("at most about 250 lines");
+    expect(instructions("R", "sv")).toContain("about 4,000 tokens");
     expect(
       history([
         { id: "1", author: "customer", content: "a", created_at: "" },

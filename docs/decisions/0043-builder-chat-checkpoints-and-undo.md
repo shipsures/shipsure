@@ -45,7 +45,7 @@ All routes are under the workspace gate, editors and owners only.
 | `GET …/sessions/{id}/messages` | Messages, oldest first, paged with `after` | 120 a minute |
 | `GET …/sessions/{id}/checkpoints` | Checkpoints, oldest first | 120 a minute |
 | `POST …/sessions/{id}/checkpoints/{chk}/undo` | Queue an undo (202) | 20 a minute |
-| `GET …/sessions/{id}/events` | Server-sent events: `session`, `message`, `checkpoint` | 30 connections a minute |
+| `GET …/sessions/{id}/events` | Server-sent events: `session`, `message`, `checkpoint` *(Amended by [0052](0052-builder-shows-agent-activity.md): and `activity`)* | 30 connections a minute |
 
 Rules for messages:
 - A message is 1 to 4,000 characters. A longer one is refused with `urn:shipsure:problem:message-too-long`. *(Amended by [0050](0050-long-chat-messages.md): 16,000 characters.)*

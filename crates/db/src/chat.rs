@@ -267,6 +267,17 @@ pub struct Snapshot {
     pub messages: Vec<MessageView>,
     /// New checkpoints, oldest first.
     pub checkpoints: Vec<CheckpointView>,
+    /// What the agent is doing now, if it said (decision 0052).
+    pub activity: Option<Activity>,
+}
+
+/// What the agent reported doing, and when (decision 0052).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Activity {
+    /// One of [`crate::model::ACTIVITY_KINDS`].
+    pub kind: String,
+    /// RFC 3339, UTC.
+    pub since: String,
 }
 
 /// One poll of the event stream. With `touch`, an active session counts as
@@ -287,7 +298,8 @@ pub async fn snapshot(
         r#"UPDATE builder_sessions
            SET last_seen_at = CASE WHEN $2 AND state IN ('starting', 'running') THEN now() ELSE last_seen_at END
            WHERE id = $1
-           RETURNING id, project_id, state, working_branch, started_by, stop_reason,
+           RETURNING id, project_id, state, working_branch, started_by, stop_reason, activity,
+                     to_char(activity_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS activity_at,
                      to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "created_at!""#,
         session.as_str(),
         touch
@@ -307,6 +319,10 @@ pub async fn snapshot(
         stop_reason: r.stop_reason,
         created_at: r.created_at,
     };
+    let activity = match (r.activity, r.activity_at) {
+        (Some(kind), Some(since)) => Some(Activity { kind, since }),
+        _ => None,
+    };
     let messages = messages_after(&mut tx, session, after_message, 100).await?;
     let checkpoints = checkpoints_after(&mut tx, session, after_checkpoint, 100).await?;
     tx.commit().await.map_err(DbError::Database)?;
@@ -314,6 +330,7 @@ pub async fn snapshot(
         session: view,
         messages,
         checkpoints,
+        activity,
     }))
 }
 

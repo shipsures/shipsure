@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { ProxyUnavailable, SessionClient, SessionEnded, budgetLimit } from "./proxy.js";
+import {
+  ACTIVITY_REPEAT_MS,
+  ActivityReporter,
+  type ActivityKind,
+  ProxyUnavailable,
+  SessionClient,
+  SessionEnded,
+  budgetLimit,
+} from "./proxy.js";
 import { fakeProxy } from "./test/fixtures.js";
 
 describe("git tokens", () => {
@@ -67,5 +75,58 @@ describe("the session routes", () => {
     expect(budgetLimit(429, '{"message":"ThrottlingException"}')).toBeNull();
     expect(budgetLimit(429, "not json")).toBeNull();
     expect(budgetLimit(403, body)).toBeNull();
+  });
+});
+
+describe("activity", () => {
+  it("posts the kind to the session route", async () => {
+    const proxy = fakeProxy({
+      "POST /v1/session/activity": () => new Response(null, { status: 204 }),
+    });
+    await proxy.client.activity("reading");
+    const call = proxy.calls.at(-1);
+    expect(call?.path).toBe("/v1/session/activity");
+    expect(call?.body).toEqual({ kind: "reading" });
+  });
+
+  it("sends changes in order, repeats an unchanged kind only after a while", async () => {
+    let now = 0;
+    const sent: ActivityKind[] = [];
+    const r = new ActivityReporter(
+      (kind) => {
+        sent.push(kind);
+        return Promise.resolve();
+      },
+      () => now,
+    );
+    r.report("thinking");
+    r.report("reading");
+    r.report("reading");
+    now += ACTIVITY_REPEAT_MS - 1;
+    r.report("reading");
+    now += 1;
+    r.report("reading");
+    r.report("changing");
+    r.reset();
+    r.report("changing");
+    await r.flushed();
+    expect(sent).toEqual(["thinking", "reading", "reading", "changing", "changing"]);
+  });
+
+  it("never fails the agent when an update is lost", async () => {
+    const sent: ActivityKind[] = [];
+    let first = true;
+    const r = new ActivityReporter((kind) => {
+      if (first) {
+        first = false;
+        return Promise.reject(new ProxyUnavailable("down"));
+      }
+      sent.push(kind);
+      return Promise.resolve();
+    });
+    r.report("thinking");
+    r.report("reading");
+    await expect(r.flushed()).resolves.toBeUndefined();
+    expect(sent).toEqual(["reading"]);
   });
 });

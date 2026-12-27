@@ -183,7 +183,7 @@ fn settings(worker: &str) -> Settings {
         },
         limits: RequestLimits {
             max_text_bytes: 400 * 1024,
-            max_output_tokens: 8192,
+            max_output_tokens: 4096,
         },
         worker_git_token_url: worker.into(),
     }
@@ -262,6 +262,7 @@ async fn every_route_needs_an_active_sessions_credential_on_the_right_host() {
         "/v1/bedrock/model/agent/converse-stream",
         "/v1/session/messages",
         "/v1/session/checkpoints",
+        "/v1/session/activity",
         "/v1/session/git-token",
     ];
     for route in routes {
@@ -306,6 +307,20 @@ async fn every_route_needs_an_active_sessions_credential_on_the_right_host() {
     )
     .await;
     assert_eq!(res.status(), 200);
+    // The activity takes only a fixed kind (decision 0052).
+    for (body, status) in [
+        (json!({"kind": "reading"}), 204),
+        (json!({"kind": "dancing"}), 400),
+        (json!({"kind": "<script>"}), 400),
+        (json!({}), 400),
+    ] {
+        let res = test::call_service(
+            &app,
+            post("/v1/session/activity", Some(&good), &body).to_request(),
+        )
+        .await;
+        assert_eq!(res.status(), status, "{body}");
+    }
     // ...and not a moment after it stopped, although the credential has
     // not expired.
     builder::end_session(&app_pool, &ws, &ses, "stopped", "idle")
@@ -361,7 +376,7 @@ async fn keys_never_reach_the_model_output_is_capped_and_usage_is_metered() {
         let text = sent["messages"][0]["content"][0]["text"].as_str().unwrap();
         assert!(!text.contains(&aws_key()));
         assert!(text.contains(REDACTED));
-        assert_eq!(sent["inferenceConfig"]["maxTokens"], 8192);
+        assert_eq!(sent["inferenceConfig"]["maxTokens"], 4096);
     }
     // 20,000 × 0.45 + 1,000 × 1.80 micro-dollars per token.
     assert_eq!(spent(&app_pool, &ws, &ses).await, 10_800);
@@ -441,14 +456,14 @@ async fn an_answer_without_usage_is_metered_at_its_worst_case() {
     .await;
     assert_eq!(res.status(), 200);
     drop(test::read_body(res).await);
-    // The worst case: 3 input tokens (7 bytes of text) and 8,192 output tokens,
+    // The worst case: 3 input tokens (7 bytes of text) and 4,096 output tokens,
     // recorded by a task once the stream is gone.
     let mut tries = 0;
     while spent(&app_pool, &ws, &ses).await == 0 && tries < 50 {
         tokio::time::sleep(Duration::from_millis(100)).await;
         tries += 1;
     }
-    assert_eq!(spent(&app_pool, &ws, &ses).await, 2 + 14_746);
+    assert_eq!(spent(&app_pool, &ws, &ses).await, 2 + 7_373);
 }
 
 #[actix_web::test]
@@ -484,7 +499,8 @@ async fn budgets_refuse_calls_before_they_reach_the_model() {
         .to_request()
     };
 
-    // Alice's session is near its USD 1: the next worst case passes it.
+    // Alice's session is near its USD 1: the next worst case passes it
+    // (USD 0.0074 at 4,096 output tokens).
     db::record_usage(
         &app_pool,
         &wa,
@@ -492,7 +508,7 @@ async fn budgets_refuse_calls_before_they_reach_the_model() {
         ModelUsage {
             input_tokens: 1,
             output_tokens: 1,
-            input_cost: 990_000,
+            input_cost: 995_000,
             output_cost: 0,
         },
     )

@@ -57,7 +57,7 @@ export function instructions(templateRules: string, language: Language): string 
     "How to work:",
     "- Read the relevant files before changing them. Keep changes small and focused on the request.",
     "- Write the full new content of a file with write_file. Add or update tests for what you change.",
-    "- Keep each file small, at most about 300 lines: split a large page into components and data files, and write them one per write_file call. An answer longer than about 8,000 tokens is cut off.",
+    "- Keep each file small, at most about 250 lines: split a large page into components and data files, and write them one per write_file call. An answer longer than about 4,000 tokens is cut off.",
     "- Use run_command to build and test. When the change is ready, call finish_change with a plain-language summary for the customer, a technical summary for a reviewer, and your reply.",
     "- If the request is unclear, or needs a protected file changed, call reply_to_customer with a short question or explanation instead.",
     "- End every request with a tool: finish_change when you changed something, reply_to_customer otherwise. Never only say what you are about to do: call the tools in the same response.",
@@ -98,8 +98,26 @@ export const NUDGE =
   "(From the platform, not the customer.) You replied without doing the work. Do it now with your tools and end with finish_change, or call reply_to_customer if you need to ask the customer something.";
 
 /** Sent back when a model answer stopped at the output limit. */
+/**
+ * Most tokens per model answer. Bedrock sends a tool call's input in one
+ * piece when the model has finished writing it (measured 2026-12-27 with
+ * Qwen3 Coder: no event between the block's start and its end), so nothing
+ * crosses CloudFront and the load balancer while a file is written, and
+ * both drop a connection after 60 seconds without a byte. On staging the
+ * model writes about 90 to 120 tokens a second: 8,192 tokens took 92
+ * seconds and the connection was dropped; 4,096 take at most about 46.
+ */
+export const MAX_OUTPUT_TOKENS = 4096;
+
+/** Whether `e` is a dropped connection while the model was answering. */
+export function isDropped(e: unknown): boolean {
+  const last: unknown = RetryError.isInstance(e) ? e.lastError : e;
+  if (APICallError.isInstance(last)) return last.statusCode === undefined;
+  return last instanceof TypeError;
+}
+
 export const CUT_OFF =
-  "(From the platform, not the customer.) Your last answer was cut off because it was too long, so a file may not have been written. Write smaller files: one component or data file per write_file call, at most about 300 lines each. Continue where you stopped.";
+  "(From the platform, not the customer.) Your last answer was cut off because it was too long, so a file may not have been written. Write smaller files: one component or data file per write_file call, at most about 250 lines each. Continue where you stopped.";
 
 /**
  * The messages of a turn without its unfinished tool calls: an answer cut
@@ -177,7 +195,7 @@ export async function handleRequest(o: RequestOptions): Promise<Outcome> {
     instructions: instructions(o.rules, o.language),
     tools: makeTools(o.context),
     stopWhen: () => o.context.finished || o.guard.stopped !== null,
-    maxOutputTokens: 8192,
+    maxOutputTokens: MAX_OUTPUT_TOKENS,
   });
   // What the customer hears when the model call failed.
   const failed = async (e: unknown): Promise<Outcome> => {
@@ -197,14 +215,14 @@ export async function handleRequest(o: RequestOptions): Promise<Outcome> {
     return { kind: "failed" };
   };
   try {
-    // Streamed, so bytes keep flowing through CloudFront and the load
-    // balancer while the model writes (their idle limits are under a
-    // minute; a long answer takes longer).
+    // Streamed, so text reaches the runner as it is written. A tool call
+    // arrives in one piece, which is why answers are kept short
+    // (MAX_OUTPUT_TOKENS).
     let messages = history(o.chat);
-    // Whether a model answer stopped at the output limit (8,192 tokens at
-    // the proxy), in this turn (`now`) or earlier in the request (`ever`):
-    // a file it was writing is then cut off, and the SDK may fail on the
-    // half-written tool call in a later call (staging, 2026-12-27).
+    // Whether a model answer stopped at the output limit, in this turn
+    // (`now`) or earlier in the request (`ever`): a file it was writing is
+    // then cut off, and the SDK may fail on the half-written tool call in a
+    // later call (staging, 2026-12-27).
     const step: { now: boolean; ever: boolean } = { now: false, ever: false };
     for (let nudges = 0; ; nudges++) {
       // Object.assign: the callback below changes it, which TypeScript's
@@ -231,8 +249,11 @@ export async function handleRequest(o: RequestOptions): Promise<Outcome> {
       if (o.context.ended === true) return { kind: "ended" };
       const canRetry = nudges < MAX_NUDGES && o.budget.limit === null && o.guard.stopped === null;
       if (failure !== null || result === null) {
-        if (step.ever && canRetry && !o.context.finished) {
-          log("agent cut off", { nudges: nudges + 1 });
+        // A dropped connection loses only the answer being written: the
+        // work saved by earlier tools stays, so go on in smaller parts.
+        const dropped = failure !== null && isDropped(failure.error);
+        if ((step.ever || dropped) && canRetry && !o.context.finished) {
+          log(dropped ? "agent answer dropped" : "agent cut off", { nudges: nudges + 1 });
           messages = [
             ...messages,
             ...(await turnMessages(result)),

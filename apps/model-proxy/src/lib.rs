@@ -740,6 +740,41 @@ async fn post_checkpoint<M: Models + 'static>(
     }
 }
 
+/// `POST /v1/session/activity` body.
+#[derive(Debug, Deserialize)]
+pub struct NewActivity {
+    /// One of [`db::ACTIVITY_KINDS`].
+    pub kind: String,
+}
+
+/// What the agent is doing now, for the builder's progress line (decision
+/// 0052). Only a fixed kind is stored; nothing the model wrote.
+async fn post_activity<M: Models + 'static>(
+    proxy: web::Data<Proxy<M>>,
+    req: HttpRequest,
+    body: web::Bytes,
+) -> HttpResponse {
+    // The credential first: nothing about the body is answered before it.
+    let caller = match proxy.caller(&req).await {
+        Ok(c) => c,
+        Err(res) => return *res,
+    };
+    let Ok(body) = serde_json::from_slice::<NewActivity>(&body) else {
+        return bad_request("Bad request");
+    };
+    if !db::ACTIVITY_KINDS.contains(&body.kind.as_str()) {
+        return bad_request("Bad activity");
+    }
+    match db::report_activity(&proxy.db, &caller.workspace, &caller.session, &body.kind).await {
+        Ok(true) => HttpResponse::NoContent().finish(),
+        Ok(false) => unauthorized(),
+        Err(error) => {
+            tracing::error!(%error, "activity could not be stored");
+            unavailable()
+        }
+    }
+}
+
 async fn git_token<M: Models + 'static>(
     proxy: web::Data<Proxy<M>>,
     req: HttpRequest,
@@ -837,6 +872,7 @@ pub fn configure<M: Models + 'static>(cfg: &mut web::ServiceConfig) {
             "/v1/session/checkpoints",
             web::post().to(post_checkpoint::<M>),
         )
+        .route("/v1/session/activity", web::post().to(post_activity::<M>))
         .route("/v1/session/git-token", web::post().to(git_token::<M>))
         .default_service(web::route().to(|| async {
             problem(

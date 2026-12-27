@@ -8,9 +8,11 @@ import { MemberPage, ProjectPage, RubricView, Workspace, callApi } from "@/lib/a
 import { t } from "@/lib/i18n";
 import { requestContext } from "@/lib/request";
 
-import { ActionForm, input } from "../../action-form";
+import { ActionForm } from "../../action-form";
 import { changeMember, invite } from "../../actions";
 import { ROLE_NAMES, roleLabel } from "../../roles";
+import { Shell } from "../../shell";
+import { danger, field, heading, label, muted, pad, page, panel } from "../../ui";
 import { NewProject } from "./new-project";
 import { ProjectPreview } from "./project-preview";
 
@@ -36,11 +38,7 @@ export default async function WorkspacePageView({ params }: { params: Promise<{ 
     callApi(ctx.apiBase, "/v1/stack/rubric", { sessionId: ctx.sessionId, schema: RubricView }),
   ]);
 
-  const back = (
-    <Link href="/" className="w-fit underline">
-      {t(locale, "back")}
-    </Link>
-  );
+  const signedIn = Boolean(ctx.sessionId);
   if (workspace.kind !== "ok") {
     const key =
       workspace.kind === "signed-out"
@@ -49,168 +47,207 @@ export default async function WorkspacePageView({ params }: { params: Promise<{ 
           ? "unavailable"
           : "noWorkspaceAccess";
     return (
-      <main className="mx-auto flex max-w-xl flex-col gap-6 p-8">
-        <p role="alert">{t(locale, key)}</p>
-        {back}
-      </main>
+      <>
+        <Shell
+          locale={locale}
+          signedIn={signedIn}
+          crumbs={[{ href: "/", label: t(locale, "navHome") }]}
+        />
+        <main className={`${page} flex flex-col gap-4`}>
+          <p role="alert" className={`${panel} ${pad}`}>
+            {t(locale, key)}
+          </p>
+          <Link href="/" className="w-fit text-sm font-medium text-harbour underline">
+            {t(locale, "back")}
+          </Link>
+        </main>
+      </>
     );
   }
   const owner = workspace.data.role === "owner";
   const canBuild = workspace.data.role !== "viewer";
 
   return (
-    <main className="mx-auto flex max-w-xl flex-col gap-6 p-8">
-      {back}
-      <h1 className="text-2xl font-semibold">{workspace.data.name}</h1>
-      <p>{t(locale, "yourRole", { role: roleLabel(locale, workspace.data.role) })}</p>
+    <>
+      <Shell
+        locale={locale}
+        signedIn={signedIn}
+        crumbs={[{ href: "/", label: t(locale, "navHome") }, { label: workspace.data.name }]}
+      />
+      <main className={`${page} flex flex-col gap-8`}>
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-bold">{workspace.data.name}</h1>
+          <p className={muted}>
+            {t(locale, "yourRole", { role: roleLabel(locale, workspace.data.role) })}
+          </p>
+        </div>
 
-      <section aria-labelledby="projects" className="flex flex-col gap-3">
-        <h2 id="projects" className="text-xl font-semibold">
-          {t(locale, "projectsTitle")}
-        </h2>
-        {projects.kind === "ok" ? (
-          projects.data.items.length === 0 ? (
-            <p>{t(locale, "noProjects")}</p>
-          ) : (
-            <ul className="flex flex-col gap-4">
-              {projects.data.items.map((p) => (
-                <li key={p.id} className="flex flex-col gap-2">
-                  <span>
-                    {p.name}{" "}
-                    <span className="text-neutral-600">
-                      ({t(locale, p.web_kind === "server" ? "kindServer" : "kindStatic")})
-                    </span>
-                  </span>
-                  {canBuild && (
-                    <ProjectPreview
-                      workspace={id}
-                      project={p.id}
-                      name={p.name}
-                      text={{
-                        previewStart: t(locale, "previewStart"),
-                        previewStarting: t(locale, "previewStarting"),
-                        previewRunning: t(locale, "previewRunning"),
-                        previewOpen: t(locale, "previewOpen"),
-                        previewStop: t(locale, "previewStop"),
-                        previewStopped: t(locale, "previewStopped"),
-                        previewFailed: t(locale, "previewFailed"),
-                        previewIdle: t(locale, "previewIdle"),
-                        builderOpen: t(locale, "builderOpen"),
-                      }}
-                    />
-                  )}
-                </li>
-              ))}
-            </ul>
-          )
-        ) : (
-          <p role="alert">{t(locale, "unavailable")}</p>
-        )}
-      </section>
+        <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr] lg:items-start">
+          <div className="flex flex-col gap-6">
+            <section aria-labelledby="projects" className={panel}>
+              <div className={`${pad} border-b border-line`}>
+                <h2 id="projects" className={heading}>
+                  {t(locale, "projectsTitle")}
+                </h2>
+                {canBuild && <p className={muted}>{t(locale, "projectsLead")}</p>}
+              </div>
+              {projects.kind === "ok" ? (
+                projects.data.items.length === 0 ? (
+                  <p className={`${pad} text-slate`}>{t(locale, "noProjects")}</p>
+                ) : (
+                  <ul className="divide-y divide-line">
+                    {projects.data.items.map((p) => (
+                      <li key={p.id} className="flex flex-col gap-3 px-5 py-4 sm:px-6">
+                        <span className="flex flex-wrap items-baseline gap-x-2">
+                          <span className="font-semibold text-ink">{p.name}</span>{" "}
+                          <span className="text-sm text-slate">
+                            ({t(locale, p.web_kind === "server" ? "kindServer" : "kindStatic")})
+                          </span>
+                        </span>
+                        {canBuild && (
+                          <ProjectPreview
+                            workspace={id}
+                            project={p.id}
+                            name={p.name}
+                            text={{
+                              previewStart: t(locale, "previewStart"),
+                              previewStarting: t(locale, "previewStarting"),
+                              previewRunning: t(locale, "previewRunning"),
+                              previewOpen: t(locale, "previewOpen"),
+                              previewStop: t(locale, "previewStop"),
+                              previewStopped: t(locale, "previewStopped"),
+                              previewFailed: t(locale, "previewFailed"),
+                              previewIdle: t(locale, "previewIdle"),
+                              builderOpen: t(locale, "builderOpen"),
+                            }}
+                          />
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )
+              ) : (
+                <p role="alert" className={`${pad} text-danger`}>
+                  {t(locale, "unavailable")}
+                </p>
+              )}
+            </section>
 
-      {canBuild && rubric.kind === "ok" && (
-        <section aria-labelledby="new-project" className="flex flex-col gap-3">
-          <h2 id="new-project" className="text-xl font-semibold">
-            {t(locale, "newProject")}
-          </h2>
-          <NewProject
-            workspace={id}
-            rubric={rubric.data}
-            locale={locale}
-            text={{
-              projectName: t(locale, "projectName"),
-              answerYes: t(locale, "answerYes"),
-              answerNo: t(locale, "answerNo"),
-              answerUnsure: t(locale, "answerUnsure"),
-              showRecommendation: t(locale, "showRecommendation"),
-              weRecommend: t(locale, "weRecommend"),
-              theAlternative: t(locale, "theAlternative"),
-              costMore: t(locale, "costMore"),
-              costLess: t(locale, "costLess"),
-              costSame: t(locale, "costSame"),
-              technicalDetail: t(locale, "technicalDetail"),
-              useRecommendation: t(locale, "useRecommendation"),
-              useAlternative: t(locale, "useAlternative"),
-            }}
-          />
-        </section>
-      )}
+            {canBuild && rubric.kind === "ok" && (
+              <section
+                aria-labelledby="new-project"
+                className={`${panel} ${pad} flex flex-col gap-4`}
+              >
+                <div>
+                  <h2 id="new-project" className={heading}>
+                    {t(locale, "newProject")}
+                  </h2>
+                  <p className={muted}>{t(locale, "newProjectLead")}</p>
+                </div>
+                <NewProject
+                  workspace={id}
+                  rubric={rubric.data}
+                  locale={locale}
+                  text={{
+                    projectName: t(locale, "projectName"),
+                    answerYes: t(locale, "answerYes"),
+                    answerNo: t(locale, "answerNo"),
+                    answerUnsure: t(locale, "answerUnsure"),
+                    showRecommendation: t(locale, "showRecommendation"),
+                    weRecommend: t(locale, "weRecommend"),
+                    theAlternative: t(locale, "theAlternative"),
+                    costMore: t(locale, "costMore"),
+                    costLess: t(locale, "costLess"),
+                    costSame: t(locale, "costSame"),
+                    technicalDetail: t(locale, "technicalDetail"),
+                    useRecommendation: t(locale, "useRecommendation"),
+                    useAlternative: t(locale, "useAlternative"),
+                  }}
+                />
+              </section>
+            )}
+          </div>
 
-      <section aria-labelledby="members" className="flex flex-col gap-3">
-        <h2 id="members" className="text-xl font-semibold">
-          {t(locale, "membersTitle")}
-        </h2>
-        {members.kind === "ok" ? (
-          <ul className="flex flex-col gap-4">
-            {members.data.items.map((m) => (
-              <li key={m.user_id} className="flex flex-col gap-2">
-                <span>
-                  {m.email} — {roleLabel(locale, m.role)}
-                </span>
-                {owner && (
-                  <ActionForm
-                    action={changeMember}
-                    submitLabel={t(locale, "changeRole")}
-                    className="flex flex-wrap items-end gap-2"
-                  >
-                    <input type="hidden" name="workspace" value={id} />
-                    <input type="hidden" name="member" value={m.user_id} />
-                    <label className="flex flex-col gap-1">
-                      <span>{t(locale, "role")}</span>
-                      <select name="role" defaultValue={m.role} className={input}>
-                        {ROLE_NAMES.map((r) => (
-                          <option key={r} value={r}>
-                            {roleLabel(locale, r)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <button
-                      type="submit"
-                      name="intent"
-                      value="remove"
-                      className="rounded border border-red-800 px-4 py-2 text-red-800 focus-visible:outline-2 focus-visible:outline-offset-2"
-                    >
-                      {t(locale, "remove")}
-                    </button>
-                  </ActionForm>
-                )}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p role="alert">{t(locale, "unavailable")}</p>
-        )}
-      </section>
+          <div className="flex flex-col gap-6">
+            <section aria-labelledby="members" className={panel}>
+              <div className={`${pad} border-b border-line`}>
+                <h2 id="members" className={heading}>
+                  {t(locale, "membersTitle")}
+                </h2>
+                <p className={muted}>{t(locale, "membersLead")}</p>
+              </div>
+              {members.kind === "ok" ? (
+                <ul className="divide-y divide-line">
+                  {members.data.items.map((m) => (
+                    <li key={m.user_id} className="flex flex-col gap-3 px-5 py-4 sm:px-6">
+                      <span className="break-all text-sm">
+                        <span className="font-medium text-ink">{m.email}</span>
+                        <span className="text-slate"> — {roleLabel(locale, m.role)}</span>
+                      </span>
+                      {owner && (
+                        <ActionForm
+                          action={changeMember}
+                          submitLabel={t(locale, "changeRole")}
+                          className="flex flex-wrap items-end gap-2"
+                        >
+                          <input type="hidden" name="workspace" value={id} />
+                          <input type="hidden" name="member" value={m.user_id} />
+                          <label className="flex min-w-32 flex-1 flex-col gap-1.5">
+                            <span className={label}>{t(locale, "role")}</span>
+                            <select name="role" defaultValue={m.role} className={field}>
+                              {ROLE_NAMES.map((r) => (
+                                <option key={r} value={r}>
+                                  {roleLabel(locale, r)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <button type="submit" name="intent" value="remove" className={danger}>
+                            {t(locale, "remove")}
+                          </button>
+                        </ActionForm>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p role="alert" className={`${pad} text-danger`}>
+                  {t(locale, "unavailable")}
+                </p>
+              )}
+            </section>
 
-      {owner && (
-        <section aria-labelledby="invite" className="flex flex-col gap-3">
-          <h2 id="invite" className="text-xl font-semibold">
-            {t(locale, "inviteTitle")}
-          </h2>
-          <ActionForm
-            action={invite}
-            submitLabel={t(locale, "invite")}
-            linkLabel={t(locale, "acceptTitle")}
-          >
-            <input type="hidden" name="workspace" value={id} />
-            <label className="flex flex-col gap-1">
-              <span>{t(locale, "email")}</span>
-              <input name="email" type="email" required maxLength={320} className={input} />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span>{t(locale, "role")}</span>
-              <select name="role" defaultValue="editor" className={input}>
-                {ROLE_NAMES.map((r) => (
-                  <option key={r} value={r}>
-                    {roleLabel(locale, r)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </ActionForm>
-        </section>
-      )}
-    </main>
+            {owner && (
+              <section aria-labelledby="invite" className={`${panel} ${pad} flex flex-col gap-4`}>
+                <h2 id="invite" className={heading}>
+                  {t(locale, "inviteTitle")}
+                </h2>
+                <ActionForm
+                  action={invite}
+                  submitLabel={t(locale, "invite")}
+                  linkLabel={t(locale, "acceptTitle")}
+                >
+                  <input type="hidden" name="workspace" value={id} />
+                  <label className="flex flex-col gap-1.5">
+                    <span className={label}>{t(locale, "email")}</span>
+                    <input name="email" type="email" required maxLength={320} className={field} />
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className={label}>{t(locale, "role")}</span>
+                    <select name="role" defaultValue="editor" className={field}>
+                      {ROLE_NAMES.map((r) => (
+                        <option key={r} value={r}>
+                          {roleLabel(locale, r)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </ActionForm>
+              </section>
+            )}
+          </div>
+        </div>
+      </main>
+    </>
   );
 }

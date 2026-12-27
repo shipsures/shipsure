@@ -21,7 +21,13 @@ import { execGit, pull } from "./git.js";
 import { LoopGuard } from "./loop.js";
 import type { Language } from "./messages.js";
 import { Workspace, protectedPatterns } from "./paths.js";
-import { type ChatMessage, ProxyUnavailable, SessionClient, SessionEnded } from "./proxy.js";
+import {
+  ActivityReporter,
+  type ChatMessage,
+  ProxyUnavailable,
+  SessionClient,
+  SessionEnded,
+} from "./proxy.js";
 
 /** Most earlier messages given to the model with a request. */
 export const HISTORY = 40;
@@ -59,6 +65,7 @@ async function main(): Promise<void> {
     protectedPatterns(readFileSync(`${template}/.platform/protected-paths.yaml`, "utf8"), webKind),
   );
   const session = new SessionClient(base, credential);
+  const activity = new ActivityReporter((kind) => session.activity(kind));
   const budget: BudgetState = { limit: null };
   const model = proxyModel(base, credential, budget);
   // The credential stays with the runner: commands it runs never see it.
@@ -87,6 +94,8 @@ async function main(): Promise<void> {
         const token = await session.gitToken();
         await pull(execGit, workspace.root, branch, token.token);
         budget.limit = null;
+        activity.reset();
+        activity.report("thinking");
         const guard = new LoopGuard();
         const upTo = chat.slice(0, chat.findIndex((m) => m.id === next.id) + 1).slice(-HISTORY);
         const started = Date.now();
@@ -105,6 +114,7 @@ async function main(): Promise<void> {
             guard,
             request: next.id,
             finished: false,
+            activity,
           },
           log: (m, f) => {
             log("WARN", m, f);
