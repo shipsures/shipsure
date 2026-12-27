@@ -52,3 +52,7 @@ Every proposed change comes with two summaries:
 - Logs are JSON lines on standard output with a request id. Never log secrets, passwords, tokens or personal data beyond ids.
 - All configuration comes from environment variables.
 - API routes live under `/api`. Changes from another origin are refused (`APP_ORIGIN`).
+- **Calling the backend from a Next.js frontend** (`web.kind: server`):
+  - in the browser (a client component), call `/api/...` on the same origin;
+  - in a page or component rendered on the server, a relative `/api/...` address does not work. Call `` `${backendUrl()}/api/...` `` with `cache: "no-store"`, importing `backendUrl` from `@/lib/session`;
+  - check the page in the preview after the change.
