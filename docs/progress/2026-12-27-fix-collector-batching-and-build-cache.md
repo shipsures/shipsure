@@ -23,9 +23,14 @@
   - the `batch` processor and its module are removed from the config and the builder manifest;
   - the image build now runs `otelcol validate` on the config, so a bad config fails CI rather than a deploy.
 - **Sandbox build cache:**
-  - the first build runs with cargo's fingerprint log (`CARGO_LOG=cargo::core::compiler::fingerprint=info`);
-  - `backend built` gains `cache_miss`: cargo's first two `dirty:` reasons, which name the crate and why its cache entry no longer matches;
-  - the next deploy shows the cause, and the fix follows from it.
+  - **ruled out locally** (macOS, the same template, toolchain and settings): building an app-style copy against a cache built from the template compiled only `app` and the SDK, even with the SDK rewritten to a commit-pinned git dependency, with the patch, and with the extracted crate sources deleted. So the miss comes from something particular to the image or the sandbox;
+  - **why there is no message:** cargo prints a `Dirty` reason only when a cached crate changed. When a crate's hash changes (other settings or versions), it compiles a new copy without saying why;
+  - **the first build now runs with `-v`**, and `backend built` gains:
+    - `cache_miss`: the first two `Dirty` lines;
+    - `cache_hashes`: how many cached `proc_macro2` builds the image holds;
+    - `online`: whether the offline build failed and the online retry ran;
+    - `new_hash`: the `proc_macro2` build cargo wanted;
+  - together these show whether the cache is missing, whether its hash differs, or whether the build went online. The next deploy shows which.
 
 ## Checked
 
