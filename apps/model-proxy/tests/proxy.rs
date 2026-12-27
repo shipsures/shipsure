@@ -183,7 +183,7 @@ fn settings(worker: &str) -> Settings {
         },
         limits: RequestLimits {
             max_text_bytes: 400 * 1024,
-            max_output_tokens: 8192,
+            max_output_tokens: 4096,
         },
         worker_git_token_url: worker.into(),
     }
@@ -361,7 +361,7 @@ async fn keys_never_reach_the_model_output_is_capped_and_usage_is_metered() {
         let text = sent["messages"][0]["content"][0]["text"].as_str().unwrap();
         assert!(!text.contains(&aws_key()));
         assert!(text.contains(REDACTED));
-        assert_eq!(sent["inferenceConfig"]["maxTokens"], 8192);
+        assert_eq!(sent["inferenceConfig"]["maxTokens"], 4096);
     }
     // 20,000 × 0.45 + 1,000 × 1.80 micro-dollars per token.
     assert_eq!(spent(&app_pool, &ws, &ses).await, 10_800);

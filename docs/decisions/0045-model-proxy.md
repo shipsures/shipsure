@@ -98,7 +98,7 @@ All routes need the session credential as a bearer token. Bodies are at most 1 M
 
   | Limit | Start value |
   | --- | --- |
-  | Per request: output tokens (`maxTokens` is capped) | 8,192 |
+  | Per request: output tokens (`maxTokens` is capped) | 8,192 *(Amended by [0051](0051-agent-answers-under-the-idle-limit.md): 4,096)* |
   | Per request: input | 400 KB of text, about 100,000 tokens |
   | Per session | USD 1.00 |
   | Per workspace, per calendar month | USD 2.00 |

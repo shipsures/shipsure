@@ -312,7 +312,7 @@ locals {
         { name = "BUDGET_SESSION_USD", value = var.model_budgets.session_usd },
         { name = "BUDGET_WORKSPACE_USD", value = var.model_budgets.workspace_usd },
         { name = "BUDGET_PLATFORM_USD", value = var.model_budgets.platform_usd },
-        { name = "MAX_OUTPUT_TOKENS", value = "8192" },
+        { name = "MAX_OUTPUT_TOKENS", value = "4096" }, # under the 60-second idle limits (apps/agent-runner/src/agent.ts)
         { name = "MAX_INPUT_TEXT_BYTES", value = "409600" },
         { name = "WORKER_GIT_TOKEN_URL", value = "http://${aws_lb.this.dns_name}:8081/internal/git-token" },
       ], local.otel_env)
