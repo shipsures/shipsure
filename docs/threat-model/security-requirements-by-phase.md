@@ -39,7 +39,7 @@ Phase gates check this table: a phase is not done while a row assigned to it is 
 | # | Requirement | Phase | Threats |
 | --- | --- | --- | --- |
 | D1 | Organisation-wide CloudTrail into the log archive account | 0 (M0.5); demo (0029): account trail | TM-019 |
-| D2 | GuardDuty, Security Hub, AWS Config, IAM Access Analyzer | 0 (M0.5); demo (0029): AWS Config, CloudTrail alerts, Access Analyzer policy validation in CI (the others are not on the Free plan) | TM-034, 039, 024 |
+| D2 | GuardDuty, Security Hub, AWS Config, IAM Access Analyzer | 0 (M0.5); demo (0029): AWS Config (daily, lasting and security-relevant types only: 0042, 0049), CloudTrail alerts, Access Analyzer policy validation in CI (the others are not on the Free plan) | TM-034, 039, 024 |
 | D3 | Alerts routed to the owner | 0 (M0.5, M0.9) | all |
 
 ## Network

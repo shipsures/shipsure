@@ -32,7 +32,7 @@ ended, `sandbox_ready_seconds`, and egress refusals.
 3. **Sandbox log**, stream `sandbox/sandbox/<task id>`: one JSON line per step, each with the seconds since start. In order:
    1. `database ready`;
    2. `repository cloned`;
-   3. `backend built`;
+   3. `backend built`, with `compiled` (how many crates were compiled rather than taken from the image's cache) and `compiled_crates` (the first eight). Normally only `app` is compiled. More means the cache no longer matches the session's build settings, and the start is slow;
    4. `preview ready`.
 
    A build failure prints the last 40 lines of the build log.

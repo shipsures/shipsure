@@ -38,7 +38,9 @@ serde_json = "=1.0.157"
 thiserror = "=2.0.21"
 tracing = "=0.1.45"
 tracing-subscriber = { version = "=0.3.24", features = ["json", "env-filter"] }
-tracing-actix-web = { version = "=0.7.26", features = ["opentelemetry_0_33"] }
+# Without its own error event: shipsure-telemetry's RequestLog logs failed
+# requests at a level that matches what they mean.
+tracing-actix-web = { version = "=0.7.26", default-features = false, features = ["opentelemetry_0_33"] }
 # OpenTelemetry (decision 0031): OTLP/HTTP to the collector sidecar.
 opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace", "metrics"] }
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "metrics"] }

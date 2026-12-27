@@ -105,8 +105,48 @@ const IDLE: Duration = Duration::from_secs(2);
 const REAP_EVERY: Duration = Duration::from_secs(30);
 const BACKOFF: Duration = Duration::from_secs(5);
 const LONG_POLL: Duration = Duration::from_secs(20);
+const DATABASE_PATIENCE: Duration = Duration::from_secs(300);
+
+/// Wait until the database answers before a loop starts. Until the deploy's
+/// migration task has run, the application role cannot sign in, and each
+/// loop logged a warning every few seconds (23 per deploy, 2026-12-27). Logs
+/// once at info, and warns once if it is still waiting after five minutes.
+/// False when the worker is stopping.
+async fn database_ready(
+    pool: &PgPool,
+    stop: &mut watch::Receiver<bool>,
+    task: &'static str,
+) -> bool {
+    let started = tokio::time::Instant::now();
+    let mut warned = false;
+    let mut logged = false;
+    while !*stop.borrow() {
+        if shipsure_db::ping(pool, Duration::from_secs(3))
+            .await
+            .is_ok()
+        {
+            if logged {
+                tracing::info!(task, "database ready");
+            }
+            return true;
+        }
+        if !logged {
+            tracing::info!(task, "waiting for the database");
+            logged = true;
+        }
+        if !warned && started.elapsed() > DATABASE_PATIENCE {
+            tracing::warn!(task, "database still not ready after five minutes");
+            warned = true;
+        }
+        tokio::select! { () = tokio::time::sleep(BACKOFF) => {}, _ = stop.changed() => {} }
+    }
+    false
+}
 
 async fn relay_loop(pool: PgPool, queue: Arc<SqsQueue>, mut stop: watch::Receiver<bool>) {
+    if !database_ready(&pool, &mut stop, "relay").await {
+        return;
+    }
     let metrics = WorkerMetrics::new(&shipsure_telemetry::metrics::meter());
     while !*stop.borrow() {
         let pause = match relay_once(&pool, queue.as_ref()).await {
@@ -131,6 +171,9 @@ async fn consume_loop(
     handler: PlatformHandler,
     mut stop: watch::Receiver<bool>,
 ) {
+    if !database_ready(&pool, &mut stop, "consumer").await {
+        return;
+    }
     let metrics = WorkerMetrics::new(&shipsure_telemetry::metrics::meter());
     while !*stop.borrow() {
         tokio::select! {
@@ -155,6 +198,9 @@ async fn consume_loop(
 }
 
 async fn reap_loop(pool: PgPool, sessions: Sessions, mut stop: watch::Receiver<bool>) {
+    if !database_ready(&pool, &mut stop, "reaper").await {
+        return;
+    }
     while !*stop.borrow() {
         match sessions.reap(&pool).await {
             Ok(0) => {}

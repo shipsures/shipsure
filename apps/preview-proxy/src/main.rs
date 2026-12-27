@@ -64,7 +64,9 @@ async fn main() -> Result<(), StartupError> {
     HttpServer::new(move || {
         App::new()
             .app_data(proxy.clone())
-            .wrap(tracing_actix_web::TracingLogger::default())
+            .wrap(tracing_actix_web::TracingLogger::<
+                shipsure_telemetry::requests::RequestLog,
+            >::new())
             .configure(configure::<EcsSandboxes>)
     })
     .bind(&bind)?

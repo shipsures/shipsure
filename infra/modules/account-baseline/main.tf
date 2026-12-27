@@ -27,7 +27,7 @@ resource "aws_iam_service_linked_role" "config" {
 }
 
 resource "aws_config_configuration_recorder" "this" {
-  #checkov:skip=CKV2_AWS_48:Network interfaces from temporary environments are not recorded, to keep recording costs in budget (decisions 0013, 0029)
+  #checkov:skip=CKV2_AWS_48:Resource types that only temporary environments create are not recorded, to keep recording costs in budget (decisions 0013, 0029, 0049)
   name     = "default"
   role_arn = aws_iam_service_linked_role.config.arn
 

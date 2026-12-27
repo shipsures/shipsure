@@ -1,16 +1,37 @@
 # Account baseline: S3 Block Public Access, default EBS encryption, IMDSv2,
 # AWS Config recording to the log bucket (decision 0029: one account).
-# Temporary environments churn network interfaces; not recording them keeps
-# Config costs inside the budget. Recording is daily, not continuous
-# (decision 0042): continuous recording of temporary environments cost
-# USD 11.93 in three days of December 2026.
+# Recording is daily, not continuous (decision 0042): continuous recording
+# of temporary environments cost USD 11.93 in three days of December 2026.
+# Even daily, Config was half of each day's spend, because every deploy
+# creates and destroys about 200 resources (decision 0049). So the resource
+# types that only temporary environments create, and that no Config rule
+# reads, are not recorded. Still recorded: IAM, security groups, S3, KMS,
+# secrets, databases, CloudTrail, CloudFront, WAF, load balancers, VPCs.
 
 module "baseline" {
   source = "../modules/account-baseline"
 
-  config_bucket_name            = aws_s3_bucket.logs.id
-  config_exclude_resource_types = ["AWS::EC2::NetworkInterface"]
-  config_recording_frequency    = "DAILY"
+  config_bucket_name = aws_s3_bucket.logs.id
+  config_exclude_resource_types = [
+    "AWS::EC2::NetworkInterface",
+    "AWS::ECS::Cluster",
+    "AWS::ECS::Service",
+    "AWS::ECS::TaskDefinition",
+    "AWS::ElasticLoadBalancingV2::Listener",
+    "AWS::ElasticLoadBalancingV2::TargetGroup",
+    "AWS::EC2::VPCEndpoint",
+    "AWS::EC2::NatGateway",
+    "AWS::EC2::EIP",
+    "AWS::EC2::Subnet",
+    "AWS::EC2::RouteTable",
+    "AWS::EC2::SubnetNetworkAclAssociation",
+    "AWS::Route53Resolver::FirewallDomainList",
+    "AWS::Route53Resolver::FirewallRuleGroup",
+    "AWS::Route53Resolver::FirewallRuleGroupAssociation",
+    "AWS::RDS::DBSubnetGroup",
+    "AWS::CloudWatch::Alarm",
+  ]
+  config_recording_frequency = "DAILY"
 
   depends_on = [aws_s3_bucket_policy.logs, aws_kms_key.state]
 }
