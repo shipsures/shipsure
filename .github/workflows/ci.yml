@@ -210,7 +210,7 @@ jobs:
         run: |
           for service in api worker web collector egress-proxy preview-proxy model-proxy sandbox; do
             syft scan "docker:shipsure-${service}:ci" -q -o "spdx-json=${RUNNER_TEMP}/${service}.spdx.json"
-            grype "sbom:${RUNNER_TEMP}/${service}.spdx.json" --fail-on high -o table
+            scripts/scan-image.sh "$service" "${RUNNER_TEMP}/${service}.spdx.json"
           done
 
   js:

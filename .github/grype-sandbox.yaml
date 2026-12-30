@@ -1,0 +1,16 @@
+# A time-limited scan exception for the sandbox image only (decision 0054).
+# scripts/scan-image.sh applies it until the date in that note; after it,
+# the sandbox is scanned with no exception again. Each rule names one CVE
+# and the exact installed package version, so a newer package is scanned
+# as usual.
+ignore:
+  - vulnerability: CVE-2026-157324
+    package: { name: busybox, version: 1.38.0-r13, type: apk }
+  - vulnerability: CVE-2026-157324
+    package: { name: busybox-binsh, version: 1.38.0-r13, type: apk }
+  - vulnerability: CVE-2026-157324
+    package: { name: ssl_client, version: 1.38.0-r13, type: apk }
+  - vulnerability: CVE-2026-120664
+    package: { name: libssl3, version: 3.5.10-r0, type: apk }
+  - vulnerability: CVE-2026-120664
+    package: { name: libcrypto3, version: 3.5.10-r0, type: apk }
