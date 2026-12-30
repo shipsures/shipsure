@@ -138,7 +138,7 @@ jobs:
           mkdir -p sbom
           for service in api worker web collector egress-proxy preview-proxy model-proxy sandbox; do
             syft scan "docker:shipsure-${service}:build" -q -o "spdx-json=sbom/${service}.spdx.json"
-            grype "sbom:sbom/${service}.spdx.json" --fail-on high -o table
+            scripts/scan-image.sh "$service" "sbom/${service}.spdx.json"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

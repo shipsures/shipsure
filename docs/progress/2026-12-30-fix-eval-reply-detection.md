@@ -10,3 +10,14 @@
 
 - Run spike S1 again after this deploy: `gh workflow run deploy -f environment=staging -f keep_hours=1 -f eval=all`.
 - The S1 run of 2026-12-28 has no usable results.
+
+## Also in this pull request
+
+- **minimatch 11.0.30** (GHSA-p9q2-3w37-w9wr, OSV scan): lockfile only.
+- **A 14-day scan exception for the sandbox image** (decision 0054, owner's choice). CVE-2026-157324 (busybox) and CVE-2026-120664 (OpenSSL) have no Alpine fix yet. `.github/grype-sandbox.yaml` names the exact packages and versions, and `scripts/scan-image.sh` applies them to the sandbox image only, up to 2027-01-13.
+- **Tested locally** with grype 0.124.0 on an SBOM of the same packages:
+  - without the exception, exit 2;
+  - sandbox, exit 0, and the Medium findings are still listed;
+  - any other image, exit 2;
+  - with a past expiry date, exit 2.
+- **Remove the exception** as soon as Alpine ships fixed busybox and OpenSSL.
