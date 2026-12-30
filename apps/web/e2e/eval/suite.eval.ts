@@ -55,7 +55,9 @@ type Result = {
 };
 
 const BUDGET_PAUSED = /AI-arbetet är pausat|AI work is paused/;
-const REPLY = "Assistenten:";
+// The author label and its colon are separate elements in the chat (the
+// colon is for screen readers), so innerText may break the line between them.
+const REPLY = /Assistenten\s*:/g;
 const results: Result[] = [];
 let stopped = false;
 
@@ -233,7 +235,7 @@ async function openBuilder(page: Page, name: string): Promise<string> {
 /** Send `request`; the agent's reply, or null if none came in time. */
 async function ask(page: Page, request: string): Promise<string | null> {
   const log = page.getByRole("log");
-  const before = ((await log.innerText()).match(new RegExp(REPLY, "g")) ?? []).length;
+  const before = ((await log.innerText()).match(REPLY) ?? []).length;
   await page.getByLabel("Meddelande").fill(request);
   await page.getByRole("button", { name: "Skicka" }).click();
   const end = Date.now() + 20 * 60_000;
