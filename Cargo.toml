@@ -30,12 +30,12 @@ shipsure-domain = { path = "crates/domain" }
 shipsure-db = { path = "crates/db" }
 shipsure-telemetry = { path = "crates/telemetry" }
 shipsure-github = { path = "crates/github" }
-actix-web = { version = "=4.24.2", default-features = false, features = ["macros", "compress-gzip"] }
-tokio = { version = "=1.54.2", features = ["macros", "rt-multi-thread", "signal", "time"] }
+actix-web = { version = "=4.25.0", default-features = false, features = ["macros", "compress-gzip"] }
+tokio = { version = "=1.55.0", features = ["macros", "rt-multi-thread", "signal", "time"] }
 sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "migrate", "macros", "uuid", "time", "json"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
-thiserror = "=2.0.21"
+thiserror = "=2.0.24"
 tracing = "=0.1.45"
 tracing-subscriber = { version = "=0.3.24", features = ["json", "env-filter"] }
 # Without its own error event: shipsure-telemetry's RequestLog logs failed
@@ -49,14 +49,14 @@ tracing-opentelemetry = { version = "=0.34.0", default-features = false, feature
 utoipa = { version = "=6.0.0", features = ["actix_extras"] }
 jsonwebtoken = { version = "=12.0.0", default-features = false, features = ["aws_lc_rs"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "json", "form"] }
-uuid = { version = "=1.29.3", features = ["v7", "serde"] }
+uuid = { version = "=1.30.0", features = ["v7", "serde"] }
 shipsure-providers = { path = "crates/providers" }
 shipsure-providers-aws = { path = "crates/providers/aws" }
 aws-config = "=1.15.0"
-aws-sdk-sqs = "=1.126.0"
-aws-sdk-cognitoidentityprovider = "=1.156.0"
-aws-sdk-secretsmanager = "=1.133.0"
-aws-sdk-ecs = "=1.166.0"
+aws-sdk-sqs = "=1.127.0"
+aws-sdk-cognitoidentityprovider = "=1.157.0"
+aws-sdk-secretsmanager = "=1.134.0"
+aws-sdk-ecs = "=1.167.0"
 # Bedrock calls are signed requests with the body passed through unchanged
 # (decision 0045); checked on crates.io 2026-12-24.
 aws-sigv4 = { version = "=1.7.2", default-features = false, features = ["sign-http"] }
@@ -70,7 +70,7 @@ base64 = "=0.23.1"
 futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
 url = "=2.5.9"
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
-serde-saphyr = { version = "=3.1.0", default-features = false, features = ["deserialize"] }
+serde-saphyr = { version = "=3.2.0", default-features = false, features = ["deserialize"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
