@@ -17,7 +17,7 @@
 # Run with a read-only root filesystem (ECS: readonlyRootFilesystem = true).
 # Base images are pinned by digest; Dependabot proposes updates.
 
-FROM docker.io/library/rust:1.100.1-slim-trixie@sha256:996ea1f6b13cbc7c6af06cca5e109a178aadc9717bfcd58ca64240f9bbc15e7c AS build
+FROM docker.io/library/rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS build
 WORKDIR /src
 # SQL is checked against the committed query cache (crates/db/.sqlx); no database at build time.
 ENV SQLX_OFFLINE=true \
