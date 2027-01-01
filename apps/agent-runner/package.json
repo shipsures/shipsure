@@ -15,8 +15,8 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
-    "@ai-sdk/amazon-bedrock": "5.0.168",
-    "ai": "7.1.15",
+    "@ai-sdk/amazon-bedrock": "5.0.172",
+    "ai": "7.1.20",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   },
