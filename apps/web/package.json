@@ -13,7 +13,7 @@
     "eval": "playwright test --config playwright.eval.config.ts"
   },
   "dependencies": {
-    "@fontsource-variable/schibsted-grotesk": "5.3.1",
+    "@fontsource-variable/schibsted-grotesk": "6.0.0",
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/context-async-hooks": "3.2.0",
     "@opentelemetry/core": "3.2.0",
